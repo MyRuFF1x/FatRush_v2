@@ -1,0 +1,964 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Award,
+  BookOpen,
+  Box,
+  CalendarDays,
+  Check,
+  Coins,
+  Cpu,
+  Crown,
+  Disc3,
+  Flame,
+  Gift,
+  Globe,
+  GraduationCap,
+  Hand,
+  Map as MapIcon,
+  Music,
+  Play,
+  RotateCw,
+  Settings,
+  Shield,
+  ShoppingBag,
+  Smile,
+  Sparkles,
+  Ticket,
+  Trophy,
+  User,
+  UserPlus,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { AudioEngine } from '../game/Audio';
+import { DEFAULT_KEYBINDINGS, EMOTES, GAME_CONSTANTS, MAPS } from '../game/data';
+import { TRANSLATIONS } from '../game/i18n';
+import {
+  formatKeyCodeLabel,
+  formatNicknameWithTag,
+  getEmoteDisplayKey,
+  getLeagueProgress,
+  RARITY_COLORS,
+} from '../game/rules';
+import { ensureThumbnailsGenerated, getMapThumbnail } from '../game/SkinThumbnails';
+import {
+  EmoteAnimId,
+  GameMode,
+  Language,
+  LobbyInviteItem,
+  PartyInviteItem,
+  PartyState,
+  ProjectedMainLobbyTag,
+  SaveData,
+} from '../game/types';
+
+type LobbyModalKey =
+  | 'characters'
+  | 'shop'
+  | 'cases'
+  | 'index'
+  | 'maps'
+  | 'quests'
+  | 'leaderboard'
+  | 'friends'
+  | 'clans'
+  | 'calendar'
+  | 'promo'
+  | 'settings';
+
+interface TitleLobbyProps {
+  save: SaveData;
+  cloudNickname?: string | null;
+  mainLobbyTag?: ProjectedMainLobbyTag | null;
+  onlinePlayersCount?: number;
+  unreadDmCount?: number;
+  coinCounterOverride?: { value: number; resetting: boolean } | null;
+  pendingFriendRequestsCount?: number;
+  clanInvitesCount?: number;
+  canClaimCalendar?: boolean;
+  incomingLobbyInvite?: LobbyInviteItem | null;
+  incomingPartyInvite?: PartyInviteItem | null;
+  party?: PartyState | null;
+  onAcceptLobbyInvite?: (invite: LobbyInviteItem) => void;
+  onDismissLobbyInvite?: (invite: LobbyInviteItem) => void;
+  onAcceptPartyInvite?: (invite: PartyInviteItem) => void;
+  onDismissPartyInvite?: (invite: PartyInviteItem) => void;
+  onLeaveParty?: () => void;
+  onOpenOwnProfile?: () => void;
+  onStart: () => void;
+  onOpenOnline: () => void;
+  onOpenWheel: () => void;
+  onStartTutorial: () => void;
+  onSelectMode: (mode: GameMode) => void;
+  onChangeLang: (lang: Language) => void;
+  onToggleMute: () => void;
+  emoteCooldownLeft: number;
+  onTriggerEmote: (emoteId: EmoteAnimId) => void;
+  onOpenModal: (modal: LobbyModalKey) => void;
+}
+
+interface NavTileDef {
+  key: Exclude<LobbyModalKey, 'settings'> | 'wheel';
+  label: string;
+  icon: React.ReactNode;
+  gradient: string;
+  bottomBorder: string;
+  textColor?: string;
+  badgeCount?: number;
+  badgeText?: string;
+  badgeTone?: 'rose' | 'emerald';
+  isWheel?: boolean;
+}
+
+export const TitleLobby: React.FC<TitleLobbyProps> = ({
+  save,
+  cloudNickname,
+  mainLobbyTag,
+  onlinePlayersCount = 1,
+  unreadDmCount = 0,
+  coinCounterOverride,
+  pendingFriendRequestsCount = 0,
+  clanInvitesCount = 0,
+  canClaimCalendar = false,
+  incomingLobbyInvite,
+  incomingPartyInvite,
+  party,
+  onAcceptLobbyInvite,
+  onDismissLobbyInvite,
+  onAcceptPartyInvite,
+  onDismissPartyInvite,
+  onLeaveParty,
+  onOpenOwnProfile,
+  onStart,
+  onOpenOnline,
+  onOpenWheel,
+  onStartTutorial,
+  onSelectMode,
+  onChangeLang,
+  onToggleMute,
+  emoteCooldownLeft,
+  onTriggerEmote,
+  onOpenModal,
+}) => {
+  const dict = TRANSLATIONS[save.language];
+  const modes: GameMode[] = ['endless', 'special'];
+  const [thumbsReady, setThumbsReady] = useState(false);
+
+  useEffect(() => {
+    ensureThumbnailsGenerated();
+    setThumbsReady(true);
+  }, []);
+
+  const kb = save.keybindings ?? DEFAULT_KEYBINDINGS;
+  const playHoverSound = () => AudioEngine.playHover();
+
+  const currentMapDef = MAPS[save.selectedMap];
+  const currentMapInfo = dict.mapsData[save.selectedMap];
+  const currentMapRarity = RARITY_COLORS[currentMapDef.rarity];
+  const mapThumb = thumbsReady ? getMapThumbnail(save.selectedMap) : null;
+  const activeSkinName = dict.skinsNames[save.selectedSkins[save.selectedCharacter]] || '';
+  const isFreeWheelReady = Date.now() >= (save.wheel?.nextFreeSpinAt ?? 0);
+  const specialChallengeDesc =
+    dict.questsLabels.specialChallenges[save.specialChallenge?.challengeId ?? 'sc_1'] ?? '';
+
+  const leagueProg = getLeagueProgress(save.trophies ?? 0);
+  const displayNick = (cloudNickname || save.nickname || 'Player').trim() || 'Player';
+  const freeCasesCount =
+    Math.max(0, Math.floor(save.casesInventory?.burger_box ?? 0)) +
+    Math.max(0, Math.floor(save.casesInventory?.neon_case ?? 0)) +
+    Math.max(0, Math.floor(save.casesInventory?.gold_safe ?? 0));
+
+  const moveKeysLabel = `${formatKeyCodeLabel(kb.moveForward, save.language)}${formatKeyCodeLabel(kb.moveLeft, save.language)}${formatKeyCodeLabel(kb.moveBackward, save.language)}${formatKeyCodeLabel(kb.moveRight, save.language)}`;
+  const jumpKeyLabel = formatKeyCodeLabel(kb.jump, save.language);
+  const dashKeyLabel = formatKeyCodeLabel(kb.dash, save.language);
+  const pauseKeyLabel = formatKeyCodeLabel(kb.pause, save.language);
+  const dynamicControlHint =
+    save.language === 'ru'
+      ? `${moveKeysLabel} / Стрелки - Движение · ${jumpKeyLabel} - Прыжок · ${dashKeyLabel} / ПКМ - Рывок · ${pauseKeyLabel} - Пауза`
+      : save.language === 'es'
+        ? `${moveKeysLabel} / Flechas - Mover · ${jumpKeyLabel} - Saltar · ${dashKeyLabel} / Clic Der. - Dash · ${pauseKeyLabel} - Pausa`
+        : `${moveKeysLabel} / Arrows - Move · ${jumpKeyLabel} - Jump · ${dashKeyLabel} / RMB - Dash · ${pauseKeyLabel} - Pause`;
+
+  const leftTiles: NavTileDef[] = [
+    {
+      key: 'characters',
+      label: dict.characters,
+      icon: <User className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-violet-400 via-purple-500 to-indigo-700',
+      bottomBorder: 'border-b-indigo-950',
+    },
+    {
+      key: 'shop',
+      label: dict.shop,
+      icon: <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-yellow-300 via-amber-400 to-orange-500',
+      bottomBorder: 'border-b-orange-800',
+      textColor: 'text-slate-950',
+    },
+    {
+      key: 'cases',
+      label: dict.casesModal.button,
+      icon: <Box className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-amber-300 via-orange-500 to-rose-600',
+      bottomBorder: 'border-b-rose-950',
+      badgeCount: freeCasesCount > 0 ? freeCasesCount : undefined,
+      badgeTone: 'emerald',
+    },
+    {
+      key: 'maps',
+      label: dict.maps,
+      icon: <MapIcon className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-emerald-300 via-emerald-500 to-teal-700',
+      bottomBorder: 'border-b-teal-950',
+    },
+    {
+      key: 'clans',
+      label: dict.clans.button,
+      icon: <Shield className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-orange-400 via-red-500 to-rose-700',
+      bottomBorder: 'border-b-rose-950',
+      badgeCount: clanInvitesCount,
+    },
+    {
+      key: 'index',
+      label: dict.indexAlbum.button,
+      icon: <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-[#00ff88] via-[#00d2ff] to-[#0099ff]',
+      bottomBorder: 'border-b-cyan-950',
+      textColor: 'text-slate-950',
+    },
+  ];
+
+  const rightTiles: NavTileDef[] = [
+    {
+      key: 'leaderboard',
+      label: dict.leaderboard,
+      icon: <Trophy className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-sky-300 via-cyan-500 to-blue-700',
+      bottomBorder: 'border-b-blue-950',
+    },
+    {
+      key: 'friends',
+      label: dict.friendsBtn,
+      icon: <UserPlus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-teal-300 via-cyan-400 to-indigo-600',
+      bottomBorder: 'border-b-indigo-950',
+      textColor: 'text-slate-950',
+      badgeCount: pendingFriendRequestsCount + unreadDmCount,
+    },
+    {
+      key: 'quests',
+      label: dict.quests,
+      icon: <Award className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-pink-400 via-rose-500 to-red-700',
+      bottomBorder: 'border-b-red-950',
+    },
+    {
+      key: 'wheel',
+      label: dict.wheel.button,
+      icon: <Gift className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-lime-300 via-emerald-400 to-teal-600',
+      bottomBorder: 'border-b-teal-950',
+      textColor: 'text-slate-950',
+      badgeText: isFreeWheelReady ? 'FREE' : undefined,
+      isWheel: true,
+    },
+    {
+      key: 'calendar',
+      label: dict.loginCalendar.button,
+      icon: <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-amber-200 via-yellow-400 to-amber-600',
+      bottomBorder: 'border-b-amber-900',
+      textColor: 'text-slate-950',
+      badgeText: canClaimCalendar ? '!' : undefined,
+    },
+    {
+      key: 'promo',
+      label: dict.promo.lobbyBtn,
+      icon: <Ticket className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
+      gradient: 'from-fuchsia-400 via-purple-500 to-amber-500',
+      bottomBorder: 'border-b-purple-950',
+    },
+  ];
+
+  const renderTileButton = (tile: NavTileDef) => {
+    const showBadge = (tile.badgeCount ?? 0) > 0 || Boolean(tile.badgeText);
+    const isEmeraldBadge = tile.badgeTone === 'emerald';
+    return (
+      <button
+        key={tile.key}
+        type="button"
+        data-tutorial-id={tile.key}
+        data-testid={tile.isWheel ? 'open-wheel-btn' : `nav-tile-${tile.key}`}
+        onMouseEnter={playHoverSound}
+        onClick={() => {
+          if (tile.isWheel) onOpenWheel();
+          else onOpenModal(tile.key as LobbyModalKey);
+        }}
+        className={`group relative sm:-skew-x-3 rounded-2xl bg-gradient-to-b ${tile.gradient} border-2 border-white/40 border-b-[4px] ${tile.bottomBorder} ${
+          tile.textColor ?? 'text-white'
+        } px-2 py-2 sm:px-3 sm:py-2 shadow-xl hover:-translate-y-0.5 active:translate-y-0.5 transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-2 min-w-0 lg:w-[138px]`}
+      >
+        {showBadge && (
+          <span
+            className={`absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full border border-white text-[9px] font-black text-white shadow z-10 ${
+              isEmeraldBadge ? 'bg-emerald-500 animate-pulse text-slate-950' : 'bg-rose-600'
+            }`}
+          >
+            {tile.badgeText ?? tile.badgeCount}
+          </span>
+        )}
+        <div className="sm:skew-x-3 flex flex-col lg:flex-row items-center gap-1 lg:gap-2 min-w-0 w-full">
+          <div className="drop-shadow-sm transition-transform group-hover:scale-110 shrink-0">
+            {tile.icon}
+          </div>
+          <span className="font-black text-[10px] sm:text-[11px] uppercase tracking-wide leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
+            {tile.label}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 pointer-events-none flex flex-col justify-between p-2.5 sm:p-5 z-10 overflow-hidden">
+      {/* FLOATING GLOWING 3D CHARACTER NAMEPLATE (CENTER STAGE) */}
+      {mainLobbyTag?.visible && (
+        <button
+          type="button"
+          data-testid="lobby-3d-character-tag"
+          onMouseEnter={playHoverSound}
+          onClick={() => onOpenOwnProfile?.()}
+          style={{ left: mainLobbyTag.x, top: mainLobbyTag.y }}
+          className="fixed -translate-x-1/2 -translate-y-full pointer-events-auto cursor-pointer group z-20 flex flex-col items-center gap-1 transition-transform hover:scale-105"
+        >
+          <div
+            className="px-3.5 py-1.5 rounded-2xl bg-slate-950/90 border-2 shadow-[0_0_24px_rgba(251,191,36,0.45)] flex items-center gap-2 whitespace-nowrap backdrop-blur-sm"
+            style={{ borderColor: leagueProg.current.primaryColor }}
+          >
+            <span className="text-base leading-none">{leagueProg.current.badgeIcon}</span>
+            <span className="font-black text-xs sm:text-sm text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.65)]">
+              {formatNicknameWithTag(mainLobbyTag.nickname, mainLobbyTag.clanTag)}
+            </span>
+            <span className="px-1.5 py-0.5 rounded-lg bg-amber-400/20 border border-amber-300/60 text-[11px] font-black text-amber-300 tabular-nums">
+              🏆 {mainLobbyTag.trophies}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-white/20 text-[9px] font-black uppercase tracking-wider text-sky-200 opacity-85 group-hover:opacity-100 transition">
+            {dict.lobby.clickCharacterHint}
+          </span>
+        </button>
+      )}
+
+      {/* TOP BAR */}
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-4">
+        {/* Top-Left: Compact FAT RUSH Logo, Clickable League Profile Card, Online Players Counter & Mode Selector */}
+        <div className="pointer-events-auto w-full sm:max-w-[360px] flex flex-col gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="animate-fat-logo select-none shrink-0">
+              <svg
+                viewBox="0 0 380 144"
+                className="w-32 sm:w-44 h-auto drop-shadow-[0_8px_12px_rgba(15,23,42,0.6)] overflow-visible"
+                role="img"
+                aria-label={dict.appTitle}
+              >
+                <defs>
+                  <linearGradient id="fatGold" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fef08a" />
+                    <stop offset="48%" stopColor="#fbbf24" />
+                    <stop offset="100%" stopColor="#ea580c" />
+                  </linearGradient>
+                  <linearGradient id="fatGoldRush" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fde047" />
+                    <stop offset="52%" stopColor="#f59e0b" />
+                    <stop offset="100%" stopColor="#dc2626" />
+                  </linearGradient>
+                  <linearGradient id="burgerBun" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#fcd34d" />
+                    <stop offset="100%" stopColor="#d97706" />
+                  </linearGradient>
+                </defs>
+
+                <polygon points="316,14 303,38 318,38 308,60 336,30 320,30" fill="#fde047" stroke="#172554" strokeWidth="3.5" strokeLinejoin="round" />
+                <polygon points="342,36 333,51 344,51 337,65 356,45 345,45" fill="#fb923c" stroke="#172554" strokeWidth="3" strokeLinejoin="round" />
+
+                <g transform="translate(0, 7)">
+                  <text
+                    x="196"
+                    y="66"
+                    textAnchor="middle"
+                    fontFamily="'Arial Black', 'Impact', system-ui, sans-serif"
+                    fontWeight="900"
+                    fontSize="66"
+                    letterSpacing="4"
+                    fill="#0f172a"
+                    stroke="#0f172a"
+                    strokeWidth="16"
+                    strokeLinejoin="round"
+                  >
+                    FAT
+                  </text>
+                  <text
+                    x="196"
+                    y="126"
+                    textAnchor="middle"
+                    fontFamily="'Arial Black', 'Impact', system-ui, sans-serif"
+                    fontWeight="900"
+                    fontSize="64"
+                    letterSpacing="3"
+                    fill="#0f172a"
+                    stroke="#0f172a"
+                    strokeWidth="16"
+                    strokeLinejoin="round"
+                  >
+                    RUSH
+                  </text>
+                </g>
+
+                <text
+                  x="196"
+                  y="66"
+                  textAnchor="middle"
+                  fontFamily="'Arial Black', 'Impact', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="66"
+                  letterSpacing="4"
+                  fill="url(#fatGold)"
+                  stroke="#172554"
+                  strokeWidth="14"
+                  strokeLinejoin="round"
+                  style={{ paintOrder: 'stroke fill' }}
+                >
+                  FAT
+                </text>
+                <text
+                  x="196"
+                  y="126"
+                  textAnchor="middle"
+                  fontFamily="'Arial Black', 'Impact', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="64"
+                  letterSpacing="3"
+                  fill="url(#fatGoldRush)"
+                  stroke="#172554"
+                  strokeWidth="14"
+                  strokeLinejoin="round"
+                  style={{ paintOrder: 'stroke fill' }}
+                >
+                  RUSH
+                </text>
+
+                <g transform="translate(18, 44) rotate(-14)">
+                  <ellipse cx="32" cy="24" rx="28" ry="15" fill="url(#burgerBun)" stroke="#172554" strokeWidth="4" />
+                  <circle cx="22" cy="18" r="2.2" fill="#fef9c3" />
+                  <circle cx="33" cy="16" r="2.2" fill="#fef9c3" />
+                  <circle cx="43" cy="19" r="2.2" fill="#fef9c3" />
+                  <path d="M 6 32 Q 16 26 26 32 Q 36 38 46 31 Q 54 27 59 33" fill="none" stroke="#22c55e" strokeWidth="6" strokeLinecap="round" />
+                  <rect x="6" y="34" width="52" height="10" rx="5" fill="#78350f" stroke="#172554" strokeWidth="3.5" />
+                  <polygon points="16,35 30,35 23,44" fill="#facc15" />
+                  <polygon points="34,35 48,35 41,44" fill="#facc15" />
+                  <rect x="8" y="44" width="48" height="10" rx="5" fill="url(#burgerBun)" stroke="#172554" strokeWidth="3.5" />
+                </g>
+              </svg>
+            </div>
+
+            {/* Live Online Players Counter + Active Skin Pill */}
+            <div className="flex flex-col gap-1 min-w-0">
+              <div
+                data-testid="online-players-counter"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/90 border border-emerald-400/60 text-[10px] sm:text-[11px] font-black text-emerald-200 shadow"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span className="truncate">
+                  {onlinePlayersCount} {dict.lobby.onlinePlayersSuffix}
+                </span>
+              </div>
+              {activeSkinName && (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-500 border border-yellow-100 border-b-2 border-b-amber-800 text-[10px] font-black text-slate-950 shadow truncate max-w-[175px]">
+                  <Sparkles className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{activeSkinName}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Clickable Profile & Ranked League Card */}
+          <button
+            type="button"
+            data-testid="lobby-profile-card"
+            onMouseEnter={playHoverSound}
+            onClick={() => onOpenOwnProfile?.()}
+            className="w-full rounded-2xl bg-slate-950/90 hover:bg-slate-900 border-2 border-b-4 p-2.5 shadow-xl flex items-center gap-2.5 text-left cursor-pointer transition group"
+            style={{ borderColor: leagueProg.current.primaryColor }}
+          >
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0 border border-white/25 shadow-inner"
+              style={{
+                background: `linear-gradient(135deg, ${leagueProg.current.primaryColor}45, ${leagueProg.current.secondaryColor}85)`,
+              }}
+            >
+              {leagueProg.current.badgeIcon}
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-xs sm:text-sm text-white truncate flex items-center gap-1">
+                  <Crown className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="truncate">{formatNicknameWithTag(displayNick, save.clanTag)}</span>
+                </span>
+                <span className="text-[10px] font-black text-sky-300 uppercase shrink-0 opacity-80 group-hover:opacity-100">
+                  {dict.lobby.profileHint} →
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[10px] font-black">
+                <span style={{ color: leagueProg.current.accentColor }}>
+                  {dict.leagues.names[leagueProg.current.id]}
+                </span>
+                <span className="text-amber-300 tabular-nums">🏆 {leagueProg.trophies}</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-900 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${leagueProg.progressPct}%`,
+                    backgroundColor: leagueProg.current.primaryColor,
+                  }}
+                />
+              </div>
+            </div>
+          </button>
+
+          {/* Compact Mode Selector */}
+          <div
+            data-tutorial-id="modes"
+            className="bg-slate-950/90 border-2 border-slate-600/70 border-b-4 border-b-slate-950 rounded-2xl p-2 flex flex-col gap-1.5 shadow-xl"
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              {modes.map((m) => {
+                const active = save.selectedMode === m;
+                const isSpecial = m === 'special';
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    data-testid={`mode-btn-${m}`}
+                    onMouseEnter={playHoverSound}
+                    onClick={() => onSelectMode(m)}
+                    className={`relative px-2 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
+                      active
+                        ? isSpecial
+                          ? 'bg-gradient-to-b from-fuchsia-300 via-purple-500 to-indigo-700 border-fuchsia-200/80 border-b-purple-950 text-white shadow-lg ring-1 ring-amber-200/80'
+                          : 'bg-gradient-to-b from-yellow-200 via-amber-400 to-orange-500 border-yellow-100 border-b-orange-800 text-slate-950 shadow-lg'
+                        : isSpecial
+                          ? 'bg-gradient-to-b from-purple-900/95 to-fuchsia-950/95 border-amber-400/60 border-b-purple-950 text-amber-200 hover:brightness-115'
+                          : 'bg-gradient-to-b from-slate-800 to-slate-900 border-slate-600/80 border-b-slate-950 text-slate-200 hover:brightness-115'
+                    }`}
+                  >
+                    {isSpecial && save.specialChallenge?.completed && (
+                      <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0 stroke-[3]" />
+                    )}
+                    <span className="break-words">{dict.modes[m].name}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[10px] sm:text-[11px] text-slate-200 px-1 font-semibold leading-snug line-clamp-2">
+              {save.selectedMode === 'special' && specialChallengeDesc
+                ? specialChallengeDesc
+                : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
+            </p>
+            {(save.activeBoosters?.coinMult20 || save.activeBoosters?.startWeight15) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-1">
+                {save.activeBoosters.coinMult20 && (
+                  <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/70 text-[10px] font-black text-emerald-200">
+                    {dict.hud.boosterCoinsActive}
+                  </span>
+                )}
+                {save.activeBoosters.startWeight15 && (
+                  <span className="px-2 py-0.5 rounded-lg bg-orange-500/20 border border-orange-400/70 text-[10px] font-black text-orange-200">
+                    {dict.hud.boosterWeightActive}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right: WinStreak, Coins, Language, Mute, Tutorial, Settings */}
+        <div className="pointer-events-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2">
+          {save.winStreak >= 2 && (
+            <div className="flex items-center gap-1 bg-orange-600/95 border-2 border-yellow-200/80 border-b-4 border-b-orange-900 rounded-2xl px-2.5 py-1.5 shadow-lg">
+              <Flame className="w-4 h-4 text-yellow-200 fill-yellow-200" />
+              <span className="font-black text-white tabular-nums text-xs sm:text-sm">
+                {save.winStreak}
+              </span>
+            </div>
+          )}
+
+          <div
+            className={`relative flex items-center gap-2 rounded-2xl px-3 py-1.5 sm:py-2 shadow-lg transition-colors ${
+              coinCounterOverride?.resetting
+                ? 'bg-rose-950 border-2 border-rose-400 border-b-4 border-b-rose-700 animate-input-shake'
+                : 'bg-slate-900/95 border-2 border-amber-400/90 border-b-4 border-b-amber-700'
+            }`}
+          >
+            <Coins
+              className={`w-4 h-4 sm:w-5 sm:h-5 ${
+                coinCounterOverride?.resetting ? 'text-rose-400 animate-spin' : 'text-amber-400'
+              }`}
+            />
+            <span
+              className={`font-black tabular-nums text-sm sm:text-lg ${
+                coinCounterOverride?.resetting ? 'text-rose-200' : 'text-amber-300'
+              }`}
+            >
+              {coinCounterOverride ? coinCounterOverride.value : save.coins}
+            </span>
+            {coinCounterOverride?.resetting && (
+              <div className="pointer-events-none absolute inset-0 overflow-visible">
+                {[
+                  { tx: '-26px', tx2: '-42px', rot: '-90deg', rot2: '-360deg', delay: '0ms' },
+                  { tx: '12px', tx2: '24px', rot: '110deg', rot2: '420deg', delay: '60ms' },
+                  { tx: '-10px', tx2: '-18px', rot: '-140deg', rot2: '-480deg', delay: '120ms' },
+                  { tx: '28px', tx2: '46px', rot: '85deg', rot2: '340deg', delay: '180ms' },
+                  { tx: '0px', tx2: '-6px', rot: '160deg', rot2: '520deg', delay: '240ms' },
+                  { tx: '-20px', tx2: '-34px', rot: '-65deg', rot2: '-290deg', delay: '320ms' },
+                ].map((shard, i) => (
+                  <span
+                    key={i}
+                    style={
+                      {
+                        '--tx': shard.tx,
+                        '--tx2': shard.tx2,
+                        '--rot': shard.rot,
+                        '--rot2': shard.rot2,
+                        animationDelay: shard.delay,
+                      } as React.CSSProperties
+                    }
+                    className="absolute left-1/2 top-1/2 w-3 h-3 rounded-full bg-amber-400 border border-yellow-100 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-coin-shatter"
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center bg-slate-900/95 border-2 border-slate-600 border-b-4 border-b-slate-950 rounded-2xl p-1 gap-0.5 shadow-lg">
+              <Globe className="w-4 h-4 text-sky-400 ml-1 hidden sm:block" />
+              {(['ru', 'en', 'es'] as Language[]).map((lng) => (
+                <button
+                  key={lng}
+                  type="button"
+                  onMouseEnter={playHoverSound}
+                  onClick={() => onChangeLang(lng)}
+                  className={`px-2 py-1 rounded-xl text-[10px] sm:text-xs font-black uppercase cursor-pointer transition ${
+                    save.language === lng
+                      ? 'bg-gradient-to-b from-sky-300 to-blue-600 text-white shadow'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {lng}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              aria-label={dict.hud.mute}
+              onMouseEnter={playHoverSound}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              className="p-2 rounded-2xl bg-slate-900/95 border-2 border-slate-600 border-b-4 border-b-slate-950 hover:border-amber-400 text-slate-100 cursor-pointer shadow-lg transition"
+            >
+              {save.audio.muted ? (
+                <VolumeX className="w-4 h-4 sm:w-5 sm:h-5 text-rose-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="open-tutorial-btn"
+              onMouseEnter={playHoverSound}
+              onClick={onStartTutorial}
+              className="px-2.5 py-2 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-yellow-100 border-b-4 border-b-orange-800 text-slate-950 font-black text-[11px] sm:text-xs uppercase tracking-wide cursor-pointer shadow-lg transition hover:brightness-105 flex items-center gap-1"
+            >
+              <GraduationCap className="w-4 h-4 stroke-[2.5] shrink-0" />
+              <span className="hidden sm:inline">{dict.tutorial.button.replace('🎓 ', '')}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label={dict.settings}
+              onMouseEnter={playHoverSound}
+              onClick={() => onOpenModal('settings')}
+              className="p-2 rounded-2xl bg-slate-900/95 border-2 border-slate-600 border-b-4 border-b-slate-950 hover:border-amber-400 text-slate-100 cursor-pointer shadow-lg transition"
+            >
+              <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* MIDDLE AREA: Left & Right Vertical Rails on lg+, leaving center unobstructed for 3D character */}
+      <div className="flex-1 flex items-center justify-between gap-2 my-1.5 min-h-0">
+        {/* Left Navigation Rail (desktop) */}
+        <div className="pointer-events-auto hidden lg:flex flex-col gap-2">
+          {leftTiles.map(renderTileButton)}
+        </div>
+
+        {/* Center Notifications Column (Party / Invites, positioned away from character center if any) */}
+        <div className="flex-1 flex flex-col items-center justify-start gap-2 self-start pt-1">
+          {party && party.members.length > 0 && (
+            <div
+              data-testid="active-party-strip"
+              className="pointer-events-auto bg-slate-950/95 border-2 border-emerald-400/80 rounded-2xl px-3.5 py-2 shadow-2xl flex flex-wrap items-center gap-2 max-w-md"
+            >
+              <span className="text-[11px] font-black uppercase text-emerald-300 flex items-center gap-1">
+                <Users className="w-3.5 h-3.5" />
+                {dict.online.party.title} ({party.members.length}/{party.maxSize}):
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {party.members.map((m) => (
+                  <span
+                    key={m.socketId}
+                    className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-bold text-white flex items-center gap-1"
+                  >
+                    {m.isLeader && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+                    <span>{formatNicknameWithTag(m.nickname, m.clanTag)}</span>
+                  </span>
+                ))}
+              </div>
+              {onLeaveParty && (
+                <button
+                  type="button"
+                  onMouseEnter={playHoverSound}
+                  onClick={onLeaveParty}
+                  className="ml-auto px-2 py-0.5 rounded-lg bg-rose-950/80 hover:bg-rose-800 border border-rose-500/60 text-[10px] font-black text-rose-200 cursor-pointer"
+                >
+                  {dict.online.party.leaveParty}
+                </button>
+              )}
+            </div>
+          )}
+
+          {incomingPartyInvite && (
+            <div className="pointer-events-auto bg-slate-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 max-w-md">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-black uppercase text-emerald-300">
+                  {dict.online.party.inviteBannerTitle}
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-white truncate">
+                  {incomingPartyInvite.fromNickname} · {dict.online.party.membersCount}:{' '}
+                  {incomingPartyInvite.memberCount}/4
+                </div>
+              </div>
+              <button
+                type="button"
+                onMouseEnter={playHoverSound}
+                onClick={() => onAcceptPartyInvite?.(incomingPartyInvite)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs uppercase cursor-pointer"
+              >
+                {dict.friends.inviteJoinBtn}
+              </button>
+              <button
+                type="button"
+                onMouseEnter={playHoverSound}
+                onClick={() => onDismissPartyInvite?.(incomingPartyInvite)}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                {dict.friends.inviteDismissBtn}
+              </button>
+            </div>
+          )}
+
+          {incomingLobbyInvite && (
+            <div className="pointer-events-auto bg-slate-950/95 border-2 border-sky-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 max-w-md">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-black uppercase text-sky-300">
+                  {dict.friends.inviteBannerTitle}
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-white truncate">
+                  {incomingLobbyInvite.fromNickname} · #{incomingLobbyInvite.roomCode}
+                </div>
+              </div>
+              <button
+                type="button"
+                onMouseEnter={playHoverSound}
+                onClick={() => onAcceptLobbyInvite?.(incomingLobbyInvite)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs uppercase cursor-pointer"
+              >
+                {dict.friends.inviteJoinBtn}
+              </button>
+              <button
+                type="button"
+                onMouseEnter={playHoverSound}
+                onClick={() => onDismissLobbyInvite?.(incomingLobbyInvite)}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                {dict.friends.inviteDismissBtn}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Right Navigation Rail (desktop) */}
+        <div className="pointer-events-auto hidden lg:flex flex-col gap-2">
+          {rightTiles.map(renderTileButton)}
+        </div>
+      </div>
+
+      {/* BOTTOM BAR */}
+      <div className="flex flex-col gap-2">
+        {/* Mobile/Tablet compact nav grid */}
+        <div className="pointer-events-auto grid grid-cols-4 sm:grid-cols-6 gap-1.5 lg:hidden">
+          {[...leftTiles, ...rightTiles].map(renderTileButton)}
+        </div>
+
+        {/* Emotes Strip + Selected Map & Play CTAs */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-2.5 sm:gap-3">
+          {/* Bottom-Left: Emotes Strip */}
+          <div className="pointer-events-auto flex items-center gap-1.5 self-start flex-wrap max-w-2xl">
+            <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-[11px] font-black text-amber-300">
+              <Smile className="w-3.5 h-3.5" />
+            </span>
+            {EMOTES.filter((em) =>
+              (save.unlockedEmotes ?? ['wave', 'flip', 'breakdance']).includes(em.id),
+            ).map((em) => {
+              const onCooldown = emoteCooldownLeft > 0;
+              const cooldownPct = onCooldown
+                ? Math.min(100, Math.max(0, (emoteCooldownLeft / GAME_CONSTANTS.EMOTE_COOLDOWN_SEC) * 100))
+                : 0;
+              const keyLabel = getEmoteDisplayKey(em.id, em.keyHint, kb, save.language);
+              const EmoteIcon =
+                em.id === 'wave'
+                  ? Hand
+                  : em.id === 'flip'
+                    ? RotateCw
+                    : em.id === 'breakdance'
+                      ? Disc3
+                      : em.id === 'breakbeat'
+                        ? Music
+                        : em.id === 'moonwalk'
+                          ? Sparkles
+                          : em.id === 'robot'
+                            ? Cpu
+                            : Crown;
+              return (
+                <button
+                  key={em.id}
+                  type="button"
+                  data-testid={`lobby-emote-${em.id}`}
+                  disabled={onCooldown}
+                  onMouseEnter={playHoverSound}
+                  onClick={() => onTriggerEmote(em.id)}
+                  className={`relative overflow-hidden px-2.5 py-1.5 rounded-xl border border-b-[3px] text-[11px] font-black flex items-center gap-1.5 transition shadow ${
+                    onCooldown
+                      ? 'bg-slate-950/90 border-slate-700 border-b-slate-950 text-slate-400 opacity-75 cursor-not-allowed'
+                      : 'bg-slate-900/90 hover:bg-slate-800 border-slate-600 border-b-slate-950 text-white cursor-pointer active:translate-y-0.5'
+                  }`}
+                >
+                  {onCooldown && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-0 left-0 bg-amber-500/25 pointer-events-none"
+                      style={{ width: `${cooldownPct}%` }}
+                    />
+                  )}
+                  <EmoteIcon className={`relative z-10 w-3.5 h-3.5 ${onCooldown ? 'text-slate-400' : 'text-amber-300'}`} />
+                  <span className={`relative z-10 ${onCooldown ? 'text-slate-400' : 'text-amber-300'}`}>
+                    [{keyLabel}]
+                  </span>
+                  <span className="relative z-10">{dict.emotesData[em.id].name}</span>
+                  {onCooldown && (
+                    <span
+                      data-testid={`lobby-emote-cooldown-${em.id}`}
+                      className="relative z-10 ml-0.5 px-1.5 py-0.5 rounded-md bg-slate-950/90 text-[10px] font-black text-amber-300 tabular-nums"
+                    >
+                      {emoteCooldownLeft.toFixed(1)}s
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Bottom-Right: Selected Map Card + Giant Play Online & Play Solo CTAs */}
+          <div className="pointer-events-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-2 sm:gap-2.5 shrink-0">
+            <button
+              type="button"
+              onMouseEnter={playHoverSound}
+              onClick={() => onOpenModal('maps')}
+              className={`sm:-skew-x-3 rounded-2xl bg-slate-900/92 border-2 ${currentMapRarity.border} border-b-[5px] border-b-slate-950 p-2 sm:px-3 sm:py-2 shadow-xl hover:brightness-110 active:translate-y-0.5 transition cursor-pointer flex items-center gap-2.5 text-left`}
+            >
+              <div className="sm:skew-x-3 flex items-center gap-2.5 w-full">
+                <div className="w-16 h-11 sm:w-20 sm:h-12 rounded-xl overflow-hidden border border-white/30 bg-slate-800 shrink-0">
+                  {mapThumb ? (
+                    <img
+                      src={mapThumb}
+                      alt={currentMapInfo.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-slate-700" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-sky-300">
+                    {dict.shopLabels.selectedMapLabel}
+                  </div>
+                  <div className="font-black text-xs sm:text-sm text-white truncate">
+                    {currentMapInfo.name}
+                  </div>
+                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate max-w-[190px]">
+                    {(dict.modes[save.selectedMode] ?? dict.modes.endless).name} · {currentMapInfo.mechanicName}
+                  </div>
+                </div>
+              </div>
+            </button>
+
+            <div className="grid grid-cols-2 sm:flex items-stretch gap-2">
+              <button
+                type="button"
+                data-testid="play-online-btn"
+                onMouseEnter={playHoverSound}
+                onClick={onOpenOnline}
+                className="sm:-skew-x-3 py-3 sm:py-3.5 px-3 sm:px-5 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 text-white font-black text-xs sm:text-base tracking-wide border-2 border-sky-100 border-b-[6px] border-b-blue-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
+                  <Users className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow" />
+                  <span className="drop-shadow-[0_2px_0_rgba(30,58,138,0.8)]">
+                    {dict.online.playOnline}
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-start="true"
+                onMouseEnter={playHoverSound}
+                onClick={onStart}
+                className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-orange-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
+                  <Play className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 fill-slate-950" />
+                  <span>{dict.online.playSolo}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Subtle Control Hint */}
+        <div className="hidden sm:flex justify-center">
+          <p className="px-3.5 py-1 rounded-full bg-slate-950/75 border border-slate-700/70 text-[11px] font-semibold text-slate-200 text-center shadow">
+            {dynamicControlHint} · {dict.shopLabels.dragToRotate}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};
