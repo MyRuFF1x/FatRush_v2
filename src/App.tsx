@@ -38,6 +38,7 @@ import { WheelModal } from './components/WheelModal';
 import { AudioEngine } from './game/Audio';
 import { ACHIEVEMENTS, DEFAULT_KEYBINDINGS, GAME_CONSTANTS, SKINS } from './game/data';
 import {
+  deleteUserAccount,
   dismissLobbyInvite,
   fetchOnlinePlayersCount,
   heartbeatPresence,
@@ -106,8 +107,11 @@ import {
   claimDailyQuestInSave,
   claimSpecialChallengeInSave,
   completeTutorialInSave,
+  createDefaultSave,
+  readStoredLanguage,
   refreshSpecialChallengeIfReady,
   SaveSystem,
+  writeStoredLanguage,
 } from './game/SaveSystem';
 import {
   CharacterId,
@@ -244,7 +248,7 @@ export default function App() {
   const lastHostPlayersSyncRef = useRef<number>(0);
   const prevCountdownRef = useRef<number>(0);
   const prevPlayerCountRef = useRef<number>(0);
-  const rewardedResultRef = useRef<boolean>(false);
+  const rewardedMatchKeyRef = useRef<string | null>(null);
   const seenChatIdsRef = useRef<Set<string>>(new Set());
 
   const [inviteRoomCode, setInviteRoomCode] = useState<string>('');
@@ -254,6 +258,15 @@ export default function App() {
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [onlineStartError, setOnlineStartError] = useState<string | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(false);
+
+  // Safety guard so onlineLoading can never stay permanently stuck
+  useEffect(() => {
+    if (!onlineLoading) return;
+    const t = window.setTimeout(() => {
+      setOnlineLoading(false);
+    }, 15_000);
+    return () => window.clearTimeout(t);
+  }, [onlineLoading]);
   const [onlineSelfId, setOnlineSelfId] = useState<string>('');
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const onlineRoomRef = useRef<OnlineRoomSnapshot | null>(null);
@@ -316,6 +329,8 @@ export default function App() {
     displayCoins: number;
   } | null>(null);
   const resetAnimCleanupRef = useRef<(() => void) | null>(null);
+  const [deleteFarewellActive, setDeleteFarewellActive] = useState(false);
+  const [lobbyOnlineSelected, setLobbyOnlineSelected] = useState(false);
 
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
     setSave((prev) => {
@@ -370,7 +385,7 @@ export default function App() {
       firestoreRoomDocRef.current = null;
       prevRoomPhaseRef.current = initialSnapshot.phase;
       prevPlayerCountRef.current = initialSnapshot.players.length;
-      rewardedResultRef.current = false;
+      rewardedMatchKeyRef.current = null;
       finishingMatchRef.current = false;
       finishEligibleSinceRef.current = null;
       seenChatIdsRef.current = new Set(initialSnapshot.chat.map((m) => m.id));
@@ -417,7 +432,7 @@ export default function App() {
           prevCountdownRef.current = snapshot.countdown;
 
           if (snapshot.phase === 'playing' && prevPhase !== 'playing') {
-            rewardedResultRef.current = false;
+            rewardedMatchKeyRef.current = null;
             finishingMatchRef.current = false;
             setOnlineResults(null);
             setOnlineTrophySummary(null);
@@ -426,7 +441,7 @@ export default function App() {
 
           if (snapshot.phase === 'lobby') {
             if (prevPhase !== 'lobby') {
-              rewardedResultRef.current = false;
+              rewardedMatchKeyRef.current = null;
               finishingMatchRef.current = false;
               setOnlineResults(null);
               setOnlineTrophySummary(null);
@@ -468,8 +483,9 @@ export default function App() {
             ).length;
             const rankedEligible = Boolean(results.rankedEligible) && humanCount >= 2;
 
-            if (!rewardedResultRef.current && myRow) {
-              rewardedResultRef.current = true;
+            const matchKey = `${nextDoc.code}:${nextDoc.matchStartedAt ?? nextDoc.updatedAt ?? '0'}`;
+            if (rewardedMatchKeyRef.current !== matchKey && myRow) {
+              rewardedMatchKeyRef.current = matchKey;
               const matchRes = SaveSystem.recordOnlineMatch(saveRef.current, {
                 won,
                 rankedEligible,
@@ -1235,19 +1251,25 @@ export default function App() {
       setOnlineError(null);
       const hostMap = cur.unlockedMaps.includes(cur.selectedMap) ? cur.selectedMap : 'kitchen';
       void (async () => {
-        const res = await findOrCreateOnlineFirestoreRoom({
-          player: buildLocalPlayerProfile(rawNick),
-          format: fmt,
-          mapId: hostMap,
-          hostUnlockedMaps: cur.unlockedMaps,
-          ranked: true,
-        });
-        setOnlineLoading(false);
-        if (res.ok && res.code && res.playerId && res.snapshot) {
-          attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-        } else {
-          setOnlineError(res.error || 'CONNECTION_FAILED');
+        try {
+          const res = await findOrCreateOnlineFirestoreRoom({
+            player: buildLocalPlayerProfile(rawNick),
+            format: fmt,
+            mapId: hostMap,
+            hostUnlockedMaps: cur.unlockedMaps,
+            ranked: true,
+          });
+          if (res.ok && res.code && res.playerId && res.snapshot) {
+            attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+          } else {
+            setOnlineError(res.error || 'CONNECTION_FAILED');
+            setActiveModal('online');
+          }
+        } catch {
+          setOnlineError('CONNECTION_FAILED');
           setActiveModal('online');
+        } finally {
+          setOnlineLoading(false);
         }
       })();
     },
@@ -1408,11 +1430,13 @@ export default function App() {
 
   const handleSelectMode = (mode: GameMode) => {
     AudioEngine.playClick();
+    setLobbyOnlineSelected(false);
     updateSave((prev) => ({ ...prev, selectedMode: mode }));
   };
 
   const handleChangeLang = (lang: Language) => {
     AudioEngine.playClick();
+    writeStoredLanguage(lang);
     updateSave((prev) => ({ ...prev, language: lang }));
   };
 
@@ -1650,17 +1674,24 @@ export default function App() {
       setOnlineLoading(true);
       setOnlineError(null);
       void (async () => {
-        const res = await joinFirestoreRoom({
-          code: invite.roomCode,
-          player: buildLocalPlayerProfile(nick),
-        });
-        setOnlineLoading(false);
-        if (res.ok && res.code && res.playerId && res.snapshot) {
-          attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-        } else {
-          setOnlineError(res.error || 'ROOM_NOT_FOUND');
+        try {
+          const res = await joinFirestoreRoom({
+            code: invite.roomCode,
+            player: buildLocalPlayerProfile(nick),
+          });
+          if (res.ok && res.code && res.playerId && res.snapshot) {
+            attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+          } else {
+            setOnlineError(res.error || 'ROOM_NOT_FOUND');
+            setInviteRoomCode(invite.roomCode);
+            setActiveModal('online');
+          }
+        } catch {
+          setOnlineError('CONNECTION_FAILED');
           setInviteRoomCode(invite.roomCode);
           setActiveModal('online');
+        } finally {
+          setOnlineLoading(false);
         }
       })();
     },
@@ -1684,17 +1715,24 @@ export default function App() {
       setOnlineLoading(true);
       setOnlineError(null);
       void (async () => {
-        const res = await joinFirestoreRoom({
-          code: cleanCode,
-          player: buildLocalPlayerProfile(nick),
-        });
-        setOnlineLoading(false);
-        if (res.ok && res.code && res.playerId && res.snapshot) {
-          attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-        } else {
-          setOnlineError(res.error || 'ROOM_NOT_FOUND');
+        try {
+          const res = await joinFirestoreRoom({
+            code: cleanCode,
+            player: buildLocalPlayerProfile(nick),
+          });
+          if (res.ok && res.code && res.playerId && res.snapshot) {
+            attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+          } else {
+            setOnlineError(res.error || 'ROOM_NOT_FOUND');
+            setInviteRoomCode(cleanCode);
+            setActiveModal('online');
+          }
+        } catch {
+          setOnlineError('CONNECTION_FAILED');
           setInviteRoomCode(cleanCode);
           setActiveModal('online');
+        } finally {
+          setOnlineLoading(false);
         }
       })();
     },
@@ -1758,13 +1796,8 @@ export default function App() {
     }
     setIncomingPartyInvite(null);
     const lng = saveRef.current.language;
-    const msg =
-      lng === 'ru'
-        ? `Приглашения от ${invite.fromNickname} заглушены на 5 минут`
-        : lng === 'es'
-          ? `Invitaciones de ${invite.fromNickname} silenciadas por 5 minutos`
-          : `Invites from ${invite.fromNickname} muted for 5 minutes`;
-    setPartyMuteToast(msg);
+    const prefix = TRANSLATIONS[lng].online.party.mutedToastPrefix;
+    setPartyMuteToast(`${prefix} ${invite.fromNickname} (5m)`);
     if (partyMuteToastTimerRef.current !== null) {
       window.clearTimeout(partyMuteToastTimerRef.current);
     }
@@ -1789,6 +1822,69 @@ export default function App() {
     setCloudProfile(null);
     setActiveModal(null);
   }, []);
+
+  const handleDeleteAccount = useCallback(async (): Promise<{
+    ok: boolean;
+    errorMessage?: string;
+  }> => {
+    const profile = cloudProfileRef.current;
+    const targetNick = (profile?.nickname || saveRef.current.nickname || '').trim();
+    if (!targetNick) {
+      return { ok: false, errorMessage: TRANSLATIONS[saveRef.current.language].deleteAccount.errNetwork };
+    }
+
+    if (profile) {
+      heartbeatPresence(profile.nickname, 'offline', null);
+    }
+    const sess = onlineSessionRef.current;
+    if (sess) {
+      await leaveFirestoreRoom(sess.code, sess.playerId).catch(() => {});
+      detachFirestoreRoom();
+    }
+    if (socketRef.current) {
+      try {
+        socketRef.current.emit('party:leave');
+        socketRef.current.disconnect();
+      } catch {
+        // ignore socket cleanup errors
+      }
+      socketRef.current = null;
+    }
+
+    const res = await deleteUserAccount(targetNick);
+    if (!res.ok) {
+      return {
+        ok: false,
+        errorMessage: res.errorMessage || TRANSLATIONS[saveRef.current.language].deleteAccount.errNetwork,
+      };
+    }
+
+    const preservedLang = readStoredLanguage();
+    skipNextCloudSyncRef.current = true;
+    setActiveModal(null);
+    setProfileTarget(null);
+    setParty(null);
+    setOnlineRoom(null);
+    setOnlineResults(null);
+    setIncomingFriendRequests([]);
+    setLobbyInvites([]);
+    setClanInvites([]);
+    if (gameStateRef.current !== 'title') {
+      engineRef.current?.returnToLobby();
+      setGameState('title');
+    }
+    setDeleteFarewellActive(true);
+    setLockedNickname(null);
+    setCloudProfile(null);
+    const freshSave = createDefaultSave(preservedLang);
+    setSave(freshSave);
+
+    window.setTimeout(() => {
+      setDeleteFarewellActive(false);
+    }, 2200);
+
+    return { ok: true };
+  }, [detachFirestoreRoom]);
 
   const handleConfirmResetSave = useCallback(() => {
     resetAnimCleanupRef.current?.();
@@ -1957,6 +2053,11 @@ export default function App() {
             setActiveModal(null);
             setTutorialStage1Step(0);
           }}
+          onlineModeSelected={lobbyOnlineSelected}
+          onSelectOnlineMode={() => {
+            AudioEngine.playClick();
+            setLobbyOnlineSelected(true);
+          }}
           onSelectMode={handleSelectMode}
           onChangeLang={handleChangeLang}
           onToggleMute={handleToggleMute}
@@ -1991,17 +2092,22 @@ export default function App() {
               ? save.selectedMap
               : 'kitchen';
             void (async () => {
-              const res = await findOrCreateOnlineFirestoreRoom({
-                player: buildLocalPlayerProfile(nick),
-                format: teamFormat,
-                mapId: hostMap,
-                hostUnlockedMaps: save.unlockedMaps,
-              });
-              setOnlineLoading(false);
-              if (res.ok && res.code && res.playerId && res.snapshot) {
-                attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-              } else {
-                setOnlineError(res.error || 'CONNECTION_FAILED');
+              try {
+                const res = await findOrCreateOnlineFirestoreRoom({
+                  player: buildLocalPlayerProfile(nick),
+                  format: teamFormat,
+                  mapId: hostMap,
+                  hostUnlockedMaps: save.unlockedMaps,
+                });
+                if (res.ok && res.code && res.playerId && res.snapshot) {
+                  attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+                } else {
+                  setOnlineError(res.error || 'CONNECTION_FAILED');
+                }
+              } catch {
+                setOnlineError('CONNECTION_FAILED');
+              } finally {
+                setOnlineLoading(false);
               }
             })();
           }}
@@ -2013,22 +2119,27 @@ export default function App() {
               ? save.selectedMap
               : 'kitchen';
             void (async () => {
-              const res = await createFirestoreRoom({
-                host: buildLocalPlayerProfile(nick),
-                format: teamFormat,
-                matchType: 'custom',
-                mode: 'team_battle',
-                mapId: hostMap,
-                hostUnlockedMaps: save.unlockedMaps,
-                ruleMode: 'time',
-                duration: 180,
-                isDualPlatform: true,
-              });
-              setOnlineLoading(false);
-              if (res.ok && res.code && res.playerId && res.snapshot) {
-                attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-              } else {
-                setOnlineError(res.error || 'CONNECTION_FAILED');
+              try {
+                const res = await createFirestoreRoom({
+                  host: buildLocalPlayerProfile(nick),
+                  format: teamFormat,
+                  matchType: 'custom',
+                  mode: 'team_battle',
+                  mapId: hostMap,
+                  hostUnlockedMaps: save.unlockedMaps,
+                  ruleMode: 'time',
+                  duration: 180,
+                  isDualPlatform: true,
+                });
+                if (res.ok && res.code && res.playerId && res.snapshot) {
+                  attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+                } else {
+                  setOnlineError(res.error || 'CONNECTION_FAILED');
+                }
+              } catch {
+                setOnlineError('CONNECTION_FAILED');
+              } finally {
+                setOnlineLoading(false);
               }
             })();
           }}
@@ -2037,16 +2148,21 @@ export default function App() {
             setOnlineLoading(true);
             setOnlineError(null);
             void (async () => {
-              const res = await joinFirestoreRoom({
-                code,
-                player: buildLocalPlayerProfile(nick),
-                asSpectator,
-              });
-              setOnlineLoading(false);
-              if (res.ok && res.code && res.playerId && res.snapshot) {
-                attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
-              } else {
-                setOnlineError(res.error || 'ROOM_NOT_FOUND');
+              try {
+                const res = await joinFirestoreRoom({
+                  code,
+                  player: buildLocalPlayerProfile(nick),
+                  asSpectator,
+                });
+                if (res.ok && res.code && res.playerId && res.snapshot) {
+                  attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+                } else {
+                  setOnlineError(res.error || 'ROOM_NOT_FOUND');
+                }
+              } catch {
+                setOnlineError('CONNECTION_FAILED');
+              } finally {
+                setOnlineLoading(false);
               }
             })();
           }}
@@ -2481,10 +2597,39 @@ export default function App() {
         </div>
       )}
 
-      {/* Online Match Results Modal */}
-      {gameState === 'online_results' && onlineResults && (
+      {/* Online Match Results Modal (with fallback snapshot if results delayed) */}
+      {gameState === 'online_results' && (
         <OnlineResultsModal
-          results={onlineResults}
+          results={
+            onlineResults ?? {
+              mode: onlineRoom?.mode ?? 'team_battle',
+              teamFormat: onlineRoom?.teamFormat,
+              ruleMode: onlineRoom?.ruleMode,
+              winnerId: null,
+              winnerTeam: null,
+              teamWeights: { red: 0, blue: 0 },
+              standings: (onlineRoom?.players ?? []).map((p, idx) => ({
+                id: p.id,
+                nickname: p.nickname,
+                clanTag: p.clanTag,
+                characterId: p.characterId,
+                skinId: p.skinId,
+                petId: p.petId,
+                team: p.team,
+                place: idx + 1,
+                weight: p.weight,
+                maxWeight: p.maxWeight,
+                score: p.score,
+                burgersEaten: p.burgersEaten,
+                junkEaten: p.junkEaten,
+                hitsTaken: p.hitsTaken,
+                alive: p.alive,
+                coinsEarned: 0,
+                titleKey: 'survivor' as const,
+                isBot: p.isBot,
+              })),
+            }
+          }
           selfId={onlineSelfId}
           lang={save.language}
           trophySummary={onlineTrophySummary}
@@ -2570,6 +2715,7 @@ export default function App() {
           onClaimSpecialChallenge={handleClaimSpecialChallenge}
           onPlaySpecialMode={() => {
             AudioEngine.playClick();
+            setLobbyOnlineSelected(false);
             updateSave((prev) => ({ ...prev, selectedMode: 'special' }));
             setActiveModal(null);
           }}
@@ -2747,11 +2893,8 @@ export default function App() {
             }));
           }}
           onResetSave={handleConfirmResetSave}
+          onDeleteAccount={handleDeleteAccount}
           onLogout={cloudProfile ? handleLogout : undefined}
-          onOpenPromoCodes={() => {
-            AudioEngine.playClick();
-            setActiveModal('promo');
-          }}
           onClose={() => {
             AudioEngine.playClick();
             setActiveModal(null);
@@ -2912,6 +3055,26 @@ export default function App() {
             <div className="text-xl sm:text-3xl font-black uppercase tracking-wider text-rose-100 drop-shadow-[0_2px_10px_rgba(244,63,94,0.9)]">
               {TRANSLATIONS[save.language].settingsLabels.resetBannerText}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Farewell Overlay After Account Deletion */}
+      {deleteFarewellActive && (
+        <div
+          data-testid="delete-account-farewell-overlay"
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/95 backdrop-blur-md p-6"
+        >
+          <div className="max-w-md w-full rounded-3xl bg-gradient-to-b from-slate-900 to-rose-950/70 border-2 border-rose-400/70 px-6 py-8 text-center shadow-[0_24px_80px_rgba(244,63,94,0.35)] space-y-3">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/20 border border-rose-400/60 flex items-center justify-center text-3xl">
+              👋
+            </div>
+            <h2 className="text-2xl font-black text-white tracking-wide">
+              {TRANSLATIONS[save.language].deleteAccount.farewellTitle}
+            </h2>
+            <p className="text-sm font-bold text-rose-200/90">
+              {TRANSLATIONS[save.language].deleteAccount.farewellSubtitle}
+            </p>
           </div>
         </div>
       )}

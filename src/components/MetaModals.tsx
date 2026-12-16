@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   Check,
+  CheckCircle2,
   Cloud,
   Coins,
   Crown,
@@ -13,6 +14,7 @@ import {
   Globe,
   Home,
   Keyboard,
+  KeyRound,
   Lock,
   LogOut,
   Play,
@@ -20,8 +22,8 @@ import {
   RotateCcw,
   Shield,
   Sparkles,
-  Ticket,
   Timer,
+  Trash2,
   Trophy,
   User,
   Volume2,
@@ -43,6 +45,7 @@ import {
   fetchGlobalLeaderboard,
   fetchTopClansLeaderboard,
   fetchTrophyLeaderboard,
+  invalidateLeaderboardAndClanCaches,
   verifyCloudAccountPassword,
 } from '../game/FirebaseService';
 import { TRANSLATIONS } from '../game/i18n';
@@ -64,6 +67,8 @@ import {
   SaveData,
 } from '../game/types';
 import { renderClanIcon } from './ClansModal';
+import { ChangePasswordModal, DeleteAccountModal } from './AccountModals';
+import { LanguageCardGrid } from './LanguageSelector';
 
 function formatCountdown(msRemaining: number): string {
   const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
@@ -431,13 +436,16 @@ export const LeaderboardModal: React.FC<{
   const [clanRows, setClanRows] = useState<ClanLeaderboardRow[]>([]);
   const [loadingClans, setLoadingClans] = useState(false);
 
-  const loadGlobal = async (metric: 'trophies' | 'weight' = sortMetric) => {
+  const loadGlobal = async (
+    metric: 'trophies' | 'weight' = sortMetric,
+    forceRefresh = false,
+  ) => {
     setLoadingGlobal(true);
     try {
       const rows =
         metric === 'trophies'
-          ? await fetchTrophyLeaderboard(50)
-          : await fetchGlobalLeaderboard(50);
+          ? await fetchTrophyLeaderboard(100, { forceRefresh })
+          : await fetchGlobalLeaderboard(100, { forceRefresh });
       setGlobalRows(rows);
     } catch {
       setGlobalRows([]);
@@ -446,10 +454,13 @@ export const LeaderboardModal: React.FC<{
     }
   };
 
-  const loadClans = async () => {
+  const loadClans = async (forceRefresh = false) => {
     setLoadingClans(true);
     try {
-      const rows = await fetchTopClansLeaderboard(30);
+      if (forceRefresh) {
+        invalidateLeaderboardAndClanCaches();
+      }
+      const rows = await fetchTopClansLeaderboard(50);
       setClanRows(rows);
     } catch {
       setClanRows([]);
@@ -473,19 +484,41 @@ export const LeaderboardModal: React.FC<{
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
       <div className="w-full max-w-2xl max-h-[84vh] bg-slate-950 border-2 border-amber-400/70 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 gap-2">
           <div className="flex items-center gap-2 font-black text-lg text-amber-300">
             <Trophy className="w-5 h-5" />
             <span>{dict.leaderboardLabels.title}</span>
           </div>
-          <button
-            type="button"
-            aria-label={dict.settingsLabels.close}
-            onClick={onClose}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="leaderboard-sync-btn"
+              onClick={() => {
+                AudioEngine.playClick();
+                if (tab === 'clans') {
+                  void loadClans(true);
+                } else {
+                  if (tab === 'my') setTab('global');
+                  void loadGlobal(sortMetric, true);
+                }
+              }}
+              disabled={loadingGlobal || loadingClans}
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 hover:from-amber-200 hover:to-orange-300 text-slate-950 font-black text-xs shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loadingGlobal || loadingClans ? 'animate-spin' : ''}`}
+              />
+              <span>{dict.leaderboardLabels.syncBtn}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={dict.settingsLabels.close}
+              onClick={onClose}
+              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* 3 Tabs: My Records | World Ranking | Top Bands */}
@@ -534,7 +567,7 @@ export const LeaderboardModal: React.FC<{
           {(tab === 'global' || tab === 'clans') && (
             <button
               type="button"
-              onClick={() => (tab === 'global' ? loadGlobal(sortMetric) : loadClans())}
+              onClick={() => (tab === 'global' ? loadGlobal(sortMetric, true) : loadClans(true))}
               aria-label={dict.leaderboardLabels.refreshBtn}
               className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-sky-400 text-slate-200 cursor-pointer shrink-0"
             >
@@ -874,7 +907,7 @@ export const SettingsModal: React.FC<{
   onUpdateKeybinding: (action: KeyAction, code: string) => void;
   onResetKeybindings: () => void;
   onResetSave: () => void;
-  onOpenPromoCodes?: () => void;
+  onDeleteAccount?: () => Promise<{ ok: boolean; errorMessage?: string }>;
   onLogout?: () => void;
   onClose: () => void;
 }> = ({
@@ -885,13 +918,16 @@ export const SettingsModal: React.FC<{
   onUpdateKeybinding,
   onResetKeybindings,
   onResetSave,
-  onOpenPromoCodes,
+  onDeleteAccount,
   onLogout,
   onClose,
 }) => {
   const dict = TRANSLATIONS[save.language];
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
+  const [passwordChangedBanner, setPasswordChangedBanner] = useState(false);
+  const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
   const [showResetPassword, setShowResetPassword] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -899,6 +935,7 @@ export const SettingsModal: React.FC<{
   const [resetChecking, setResetChecking] = useState(false);
   const [listeningAction, setListeningAction] = useState<KeyAction | null>(null);
   const kb = save.keybindings ?? DEFAULT_KEYBINDINGS;
+  const activeAccountNick = (cloudNickname || save.nickname || '').trim();
 
   useEffect(() => {
     if (!listeningAction) {
@@ -992,26 +1029,16 @@ export const SettingsModal: React.FC<{
             )}
           </button>
 
-          <div className="space-y-1.5">
-            <div className="text-xs font-bold text-slate-300">
-              {dict.settingsLabels.language}
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-amber-300" />
+              <span>{dict.settingsLabels.language}</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['ru', 'en', 'es'] as Language[]).map((lng) => (
-                <button
-                  key={lng}
-                  type="button"
-                  onClick={() => onChangeLang(lng)}
-                  className={`py-2 rounded-xl text-xs font-black uppercase cursor-pointer ${
-                    save.language === lng
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'bg-slate-900 text-slate-300 border border-slate-700'
-                  }`}
-                >
-                  {lng === 'ru' ? 'Русский' : lng === 'en' ? 'English' : 'Español'}
-                </button>
-              ))}
-            </div>
+            <LanguageCardGrid
+              currentLang={save.language}
+              onSelect={onChangeLang}
+              compact
+            />
           </div>
 
           {/* Controls / Keybindings Section */}
@@ -1068,63 +1095,115 @@ export const SettingsModal: React.FC<{
             </div>
           </div>
 
-          {onOpenPromoCodes && (
-            <button
-              type="button"
-              data-testid="settings-promo-btn"
-              onClick={onOpenPromoCodes}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-950/80 via-slate-900 to-purple-950/80 border border-amber-400/70 hover:border-amber-300 text-amber-300 font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow"
-            >
-              <Ticket className="w-4 h-4 shrink-0" />
-              <span>{dict.promo.button}</span>
-            </button>
-          )}
-
           {cloudNickname && (
-            <div className="rounded-2xl bg-slate-900 border border-sky-500/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {dict.settingsLabels.cloudAccountLabel}
+            <div className="rounded-2xl bg-slate-900 border border-sky-500/40 px-3.5 py-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      {dict.settingsLabels.cloudAccountLabel}
+                    </div>
+                    <div className="text-xs font-black text-white truncate">{cloudNickname}</div>
                   </div>
-                  <div className="text-xs font-black text-white truncate">{cloudNickname}</div>
                 </div>
+                {onLogout && (
+                  <button
+                    type="button"
+                    data-testid="settings-logout-btn"
+                    onClick={() => {
+                      AudioEngine.playClick();
+                      setShowLogoutConfirm(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{dict.settingsLabels.logoutBtn}</span>
+                  </button>
+                )}
               </div>
-              {onLogout && (
-                <button
-                  type="button"
-                  data-testid="settings-logout-btn"
-                  onClick={() => {
-                    AudioEngine.playClick();
-                    setShowLogoutConfirm(true);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>{dict.settingsLabels.logoutBtn}</span>
-                </button>
+
+              <button
+                type="button"
+                id="settings-change-password-btn"
+                data-testid="settings-change-password-btn"
+                onClick={() => {
+                  AudioEngine.playClick();
+                  setPasswordChangedBanner(false);
+                  setShowChangePasswordModal(true);
+                }}
+                className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                <span>{dict.settingsLabels.changePasswordButton}</span>
+              </button>
+
+              {passwordChangedBanner && (
+                <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/60 px-3 py-2 text-xs font-black text-emerald-200 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>{dict.settingsLabels.changePasswordSuccessBanner}</span>
+                </div>
               )}
             </div>
           )}
 
-          <button
-            type="button"
-            data-testid="settings-reset-progress-btn"
-            onClick={() => {
-              AudioEngine.playClick();
-              setResetPassword('');
-              setResetError(null);
-              setShowResetPassword(false);
-              setResetShakeKey(0);
-              setShowResetModal(true);
-            }}
-            className="w-full py-2.5 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-xs font-bold cursor-pointer hover:bg-rose-900/60 transition"
-          >
-            {dict.settingsLabels.resetProgress}
-          </button>
+          <div className="pt-1 space-y-2">
+            <button
+              type="button"
+              data-testid="settings-reset-progress-btn"
+              onClick={() => {
+                AudioEngine.playClick();
+                setResetPassword('');
+                setResetError(null);
+                setShowResetPassword(false);
+                setResetShakeKey(0);
+                setShowResetModal(true);
+              }}
+              className="w-full py-2.5 rounded-xl bg-rose-950/60 border border-rose-500/60 text-rose-200 text-xs font-bold cursor-pointer hover:bg-rose-900/60 transition"
+            >
+              {dict.settingsLabels.resetProgress}
+            </button>
+
+            {activeAccountNick && onDeleteAccount && (
+              <button
+                type="button"
+                id="settings-delete-account-btn"
+                data-testid="settings-delete-account-btn"
+                onClick={() => {
+                  AudioEngine.playClick();
+                  setShowDeleteAccountModal(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-red-700/90 via-rose-700/90 to-red-800/90 hover:brightness-110 border border-rose-400/70 text-white text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-md transition"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span>{dict.settingsLabels.deleteAccountBtn}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {showChangePasswordModal && activeAccountNick && (
+        <ChangePasswordModal
+          lang={save.language}
+          nickname={activeAccountNick}
+          onClose={() => setShowChangePasswordModal(false)}
+          onSuccess={() => setPasswordChangedBanner(true)}
+        />
+      )}
+
+      {showDeleteAccountModal && activeAccountNick && onDeleteAccount && (
+        <DeleteAccountModal
+          lang={save.language}
+          nickname={activeAccountNick}
+          trophies={Math.max(0, Math.floor(save.trophies ?? 0))}
+          coins={Math.max(0, Math.floor(save.coins ?? 0))}
+          unlockedSkinsCount={save.unlockedSkins?.length ?? 0}
+          selectedSkinId={save.selectedSkins[save.selectedCharacter]}
+          onConfirmDelete={onDeleteAccount}
+          onClose={() => setShowDeleteAccountModal(false)}
+        />
+      )}
 
       {/* Reassuring Logout Confirmation Modal */}
       {showLogoutConfirm && (

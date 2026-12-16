@@ -1,4 +1,4 @@
-export type Language = 'ru' | 'en' | 'es';
+export type Language = 'uk' | 'en' | 'ru' | 'es' | 'de' | 'pl' | 'ja' | 'fr' | 'pt' | 'ko';
 
 export type GameState =
   | 'title'
@@ -547,21 +547,53 @@ export interface CaseDef {
   price: number;
   rarity: Rarity;
   coinDropRange: [number, number];
+  coinsChance: number;
   skinChance: number;
   trailChance: number;
   petChance: number;
-  minDropRarity: Rarity;
-  duplicateBonusCoins: number;
+  mapChance: number;
+  minSkinPrice?: number;
+  maxItemPrice?: number;
+  minPetPrice?: number;
+  minTrailPrice?: number;
+  minMapPrice?: number;
+  excludeLegendary?: boolean;
+  priceWeightExponent: number;
+  pinnedSkinChances?: Partial<Record<string, number>>;
+}
+
+export interface CaseOddsEntry {
+  key: string;
+  rewardType: 'coins' | 'skin' | 'trail' | 'pet' | 'map';
+  itemId?: string;
+  rarity: Rarity;
+  price: number;
+  chance: number;
+  coinRange?: [number, number];
+}
+
+export interface CaseOddsBreakdown {
+  caseId: CaseId;
+  price: number;
+  categoryTotals: {
+    coins: number;
+    skin: number;
+    pet: number;
+    trail: number;
+    map: number;
+  };
+  entries: CaseOddsEntry[];
 }
 
 export interface CaseOpenOutcome {
   caseId: CaseId;
   usedFreeBox: boolean;
-  rewardType: 'coins' | 'skin' | 'trail' | 'pet';
+  rewardType: 'coins' | 'skin' | 'trail' | 'pet' | 'map';
   coinsAwarded: number;
   skinId?: string;
   trailId?: TrailId;
   petId?: PetId;
+  mapId?: MapId;
   isDuplicate: boolean;
   duplicateCoins: number;
   save: SaveData;

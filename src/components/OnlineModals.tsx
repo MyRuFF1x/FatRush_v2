@@ -2065,7 +2065,7 @@ export const OnlineMatchOverlay: React.FC<OnlineMatchOverlayProps> = ({
             <div className="bg-slate-950/92 border-2 border-slate-700 rounded-2xl px-3.5 py-1.5 flex items-center gap-3 text-xs sm:text-sm font-black shadow-xl">
               <span className={myTeam === 'blue' ? 'text-sky-300 tabular-nums' : 'text-rose-300 tabular-nums'}>
                 {room.isDualPlatform
-                  ? `${myTeam === 'blue' ? dict.online.teamBlue : dict.online.teamRed} (${lang === 'ru' ? 'ВЫ' : lang === 'es' ? 'TÚ' : 'YOU'})`
+                  ? `${myTeam === 'blue' ? dict.online.teamBlue : dict.online.teamRed} (${dict.leaderboardLabels.youBadge})`
                   : myTeam === 'blue'
                     ? dict.online.teamBlue
                     : dict.online.teamRed}

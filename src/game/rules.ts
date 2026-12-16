@@ -24,6 +24,8 @@ import {
 } from './data.ts';
 import type {
   CaseId,
+  CaseOddsBreakdown,
+  CaseOddsEntry,
   CaseOpenOutcome,
   CharacterId,
   CoinBreakdown,
@@ -1281,8 +1283,21 @@ export function formatKeyCodeLabel(code: string, lang: Language = 'ru'): string 
   if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
   if (code.startsWith('Numpad')) return `NUM${code.slice(6)}`;
   switch (code) {
-    case 'Space':
-      return lang === 'ru' ? 'ПРОБЕЛ' : lang === 'es' ? 'ESPACIO' : 'SPACE';
+    case 'Space': {
+      const spaceLabels: Record<Language, string> = {
+        ru: 'ПРОБЕЛ',
+        uk: 'ПРОБІЛ',
+        en: 'SPACE',
+        es: 'ESPACIO',
+        de: 'LEER',
+        pl: 'SPACJA',
+        ja: 'スペース',
+        fr: 'ESPACE',
+        pt: 'ESPAÇO',
+        ko: '스페이스',
+      };
+      return spaceLabels[lang] ?? 'SPACE';
+    }
     case 'ShiftLeft':
     case 'ShiftRight':
       return 'SHIFT';
@@ -1611,13 +1626,167 @@ export function applyOnlineTrophiesAndLeagues(
   };
 }
 
-const RARITY_RANK: Record<Rarity, number> = {
-  common: 0,
-  rare: 1,
-  epic: 2,
-  legendary: 3,
-  exotic: 4,
-};
+export function computeCaseDuplicateRefund(itemPrice: number, casePrice: number): number {
+  return Math.min(Math.max(0, Math.round(casePrice)), Math.max(0, Math.round(itemPrice * 0.45)));
+}
+
+function distributeByInversePrice<
+  T extends { id: string; price: number; rarity: Rarity },
+>(
+  items: T[],
+  totalShare: number,
+  exponent: number,
+  pinned: Partial<Record<string, number>> = {},
+): Array<{ item: T; chance: number }> {
+  if (items.length === 0 || totalShare <= 0) return [];
+  let remainingShare = totalShare;
+  const pinnedMap = new Map<string, number>();
+  for (const item of items) {
+    const p = pinned[item.id];
+    if (typeof p === 'number' && p > 0) {
+      const clamped = Math.min(remainingShare, p);
+      pinnedMap.set(item.id, clamped);
+      remainingShare -= clamped;
+    }
+  }
+  const unpinned = items.filter((item) => !pinnedMap.has(item.id));
+  const weights = unpinned.map((item) => 1 / Math.pow(Math.max(100, item.price), exponent));
+  const weightSum = weights.reduce((acc, w) => acc + w, 0);
+
+  return items.map((item) => {
+    const pinnedChance = pinnedMap.get(item.id);
+    if (pinnedChance !== undefined) {
+      return { item, chance: pinnedChance };
+    }
+    const idx = unpinned.indexOf(item);
+    const chance =
+      weightSum > 0 && idx >= 0 ? (weights[idx] / weightSum) * Math.max(0, remainingShare) : 0;
+    return { item, chance };
+  });
+}
+
+export function getLootCaseOdds(caseId: CaseId): CaseOddsBreakdown {
+  const def = LOOT_CASES[caseId];
+  const maxP = def.maxItemPrice ?? Infinity;
+  const exclLeg = Boolean(def.excludeLegendary);
+
+  const eligibleSkins = SKINS.filter(
+    (s) =>
+      s.price > 0 &&
+      s.price <= maxP &&
+      s.price >= (def.minSkinPrice ?? 0) &&
+      (!exclLeg || s.rarity !== 'legendary'),
+  );
+  const eligiblePets = PETS.filter(
+    (p) =>
+      !p.indexExclusive &&
+      !p.calendarOnly &&
+      p.price > 0 &&
+      p.price <= maxP &&
+      p.price >= (def.minPetPrice ?? 0) &&
+      (!exclLeg || p.rarity !== 'legendary'),
+  );
+  const eligibleTrails = TRAILS.filter(
+    (t) =>
+      !t.leagueExclusive &&
+      t.price > 0 &&
+      t.price <= maxP &&
+      t.price >= (def.minTrailPrice ?? 0) &&
+      (!exclLeg || t.rarity !== 'legendary'),
+  );
+  const eligibleMaps = MAP_ORDER.map((id) => MAPS[id]).filter(
+    (m) =>
+      m.price > 0 &&
+      m.price <= maxP &&
+      m.price >= (def.minMapPrice ?? 0) &&
+      (!exclLeg || m.rarity !== 'legendary'),
+  );
+
+  const entries: CaseOddsEntry[] = [
+    {
+      key: `coins:${caseId}`,
+      rewardType: 'coins',
+      rarity: def.rarity,
+      price: 0,
+      chance: def.coinsChance,
+      coinRange: def.coinDropRange,
+    },
+  ];
+
+  for (const { item, chance } of distributeByInversePrice(
+    eligibleSkins,
+    def.skinChance,
+    def.priceWeightExponent,
+    def.pinnedSkinChances,
+  )) {
+    entries.push({
+      key: `skin:${item.id}`,
+      rewardType: 'skin',
+      itemId: item.id,
+      rarity: item.rarity,
+      price: item.price,
+      chance,
+    });
+  }
+
+  for (const { item, chance } of distributeByInversePrice(
+    eligiblePets,
+    def.petChance,
+    def.priceWeightExponent,
+  )) {
+    entries.push({
+      key: `pet:${item.id}`,
+      rewardType: 'pet',
+      itemId: item.id,
+      rarity: item.rarity,
+      price: item.price,
+      chance,
+    });
+  }
+
+  for (const { item, chance } of distributeByInversePrice(
+    eligibleTrails,
+    def.trailChance,
+    def.priceWeightExponent,
+  )) {
+    entries.push({
+      key: `trail:${item.id}`,
+      rewardType: 'trail',
+      itemId: item.id,
+      rarity: item.rarity,
+      price: item.price,
+      chance,
+    });
+  }
+
+  for (const { item, chance } of distributeByInversePrice(
+    eligibleMaps,
+    def.mapChance,
+    def.priceWeightExponent,
+  )) {
+    entries.push({
+      key: `map:${item.id}`,
+      rewardType: 'map',
+      itemId: item.id,
+      rarity: item.rarity,
+      price: item.price,
+      chance,
+    });
+  }
+
+  return {
+    caseId,
+    price: def.price,
+    categoryTotals: {
+      coins: def.coinsChance,
+      skin: def.skinChance,
+      pet: def.petChance,
+      trail: def.trailChance,
+      map: def.mapChance,
+    },
+    entries,
+  };
+}
 
 export function openLootCaseInSave(
   save: SaveData,
@@ -1641,90 +1810,99 @@ export function openLootCaseInSave(
     inv[caseId] -= 1;
   }
 
-  const roll = randomFn();
-  const minRank = RARITY_RANK[def.minDropRarity];
+  const odds = getLootCaseOdds(caseId);
+  const totalProb = odds.entries.reduce((acc, e) => acc + e.chance, 0);
+  const roll = Math.min(0.999999999, Math.max(0, randomFn())) * totalProb;
+  let pickedEntry = odds.entries[odds.entries.length - 1];
+  let accum = 0;
+  for (const entry of odds.entries) {
+    accum += entry.chance;
+    if (roll <= accum) {
+      pickedEntry = entry;
+      break;
+    }
+  }
 
-  let rewardType: CaseOpenOutcome['rewardType'] = 'coins';
+  let rewardType: CaseOpenOutcome['rewardType'] = pickedEntry.rewardType;
   let coinsAwarded = 0;
   let skinId: string | undefined;
   let trailId: TrailId | undefined;
   let petId: PetId | undefined;
+  let mapId: MapId | undefined;
   let isDuplicate = false;
   let duplicateCoins = 0;
 
   let nextSkins = [...save.unlockedSkins];
   let nextTrails = [...save.unlockedTrails];
   let nextPets = [...(save.unlockedPets ?? [])];
+  let nextMaps = [...save.unlockedMaps];
   let nextSelectedSkins = { ...save.selectedSkins };
   let nextSelectedChar = save.selectedCharacter;
   let nextSelectedTrail = save.selectedTrail;
   let nextSelectedPet = save.selectedPet ?? null;
+  let nextSelectedMap = save.selectedMap;
 
-  if (roll < def.petChance) {
-    const eligiblePets = PETS.filter(
-      (p) => !p.indexExclusive && !p.calendarOnly && RARITY_RANK[p.rarity] >= Math.max(1, minRank - 1),
-    );
-    const pool = eligiblePets.length > 0 ? eligiblePets : PETS.filter((p) => !p.indexExclusive);
-    const unowned = pool.filter((p) => !nextPets.includes(p.id));
-    const picked =
-      unowned.length > 0
-        ? unowned[Math.floor(randomFn() * unowned.length)]
-        : pool[Math.floor(randomFn() * pool.length)];
-    rewardType = 'pet';
-    petId = picked.id;
-    if (!nextPets.includes(picked.id)) {
-      nextPets.push(picked.id);
-      nextSelectedPet = picked.id;
-    } else {
-      isDuplicate = true;
-      duplicateCoins = def.duplicateBonusCoins;
-      nextCoins += duplicateCoins;
+  if (pickedEntry.rewardType === 'pet' && pickedEntry.itemId) {
+    const picked = PETS.find((p) => p.id === pickedEntry.itemId);
+    if (picked) {
+      rewardType = 'pet';
+      petId = picked.id;
+      if (!nextPets.includes(picked.id)) {
+        nextPets.push(picked.id);
+        nextSelectedPet = picked.id;
+      } else {
+        isDuplicate = true;
+        duplicateCoins = computeCaseDuplicateRefund(picked.price, def.price);
+        nextCoins += duplicateCoins;
+      }
     }
-  } else if (roll < def.petChance + def.trailChance) {
-    const eligibleTrails = TRAILS.filter(
-      (t) => t.price > 0 && RARITY_RANK[t.rarity] >= Math.min(minRank, 2),
-    );
-    const pool = eligibleTrails.length > 0 ? eligibleTrails : TRAILS.filter((t) => t.price > 0);
-    const unowned = pool.filter((t) => !nextTrails.includes(t.id));
-    const picked =
-      unowned.length > 0
-        ? unowned[Math.floor(randomFn() * unowned.length)]
-        : pool[Math.floor(randomFn() * pool.length)];
-    rewardType = 'trail';
-    trailId = picked.id;
-    if (!nextTrails.includes(picked.id)) {
-      nextTrails.push(picked.id);
-      nextSelectedTrail = picked.id;
-    } else {
-      isDuplicate = true;
-      duplicateCoins = def.duplicateBonusCoins;
-      nextCoins += duplicateCoins;
+  } else if (pickedEntry.rewardType === 'trail' && pickedEntry.itemId) {
+    const picked = TRAILS.find((t) => t.id === pickedEntry.itemId);
+    if (picked) {
+      rewardType = 'trail';
+      trailId = picked.id;
+      if (!nextTrails.includes(picked.id)) {
+        nextTrails.push(picked.id);
+        nextSelectedTrail = picked.id;
+      } else {
+        isDuplicate = true;
+        duplicateCoins = computeCaseDuplicateRefund(picked.price, def.price);
+        nextCoins += duplicateCoins;
+      }
     }
-  } else if (roll < def.petChance + def.trailChance + def.skinChance) {
-    const eligibleSkins = SKINS.filter(
-      (s) => s.price > 0 && RARITY_RANK[s.rarity] >= minRank,
-    );
-    const pool = eligibleSkins.length > 0 ? eligibleSkins : SKINS.filter((s) => s.price > 0);
-    const unowned = pool.filter((s) => !nextSkins.includes(s.id));
-    const picked =
-      unowned.length > 0
-        ? unowned[Math.floor(randomFn() * unowned.length)]
-        : pool[Math.floor(randomFn() * pool.length)];
-    rewardType = 'skin';
-    skinId = picked.id;
-    if (!nextSkins.includes(picked.id)) {
-      nextSkins.push(picked.id);
-      nextSelectedChar = picked.characterId;
-      nextSelectedSkins = { ...nextSelectedSkins, [picked.characterId]: picked.id };
-    } else {
-      isDuplicate = true;
-      duplicateCoins = def.duplicateBonusCoins;
-      nextCoins += duplicateCoins;
+  } else if (pickedEntry.rewardType === 'skin' && pickedEntry.itemId) {
+    const picked = SKINS.find((s) => s.id === pickedEntry.itemId);
+    if (picked) {
+      rewardType = 'skin';
+      skinId = picked.id;
+      if (!nextSkins.includes(picked.id)) {
+        nextSkins.push(picked.id);
+        nextSelectedChar = picked.characterId;
+        nextSelectedSkins = { ...nextSelectedSkins, [picked.characterId]: picked.id };
+      } else {
+        isDuplicate = true;
+        duplicateCoins = computeCaseDuplicateRefund(picked.price, def.price);
+        nextCoins += duplicateCoins;
+      }
+    }
+  } else if (pickedEntry.rewardType === 'map' && pickedEntry.itemId) {
+    const picked = MAPS[pickedEntry.itemId as MapId];
+    if (picked) {
+      rewardType = 'map';
+      mapId = picked.id;
+      if (!nextMaps.includes(picked.id)) {
+        nextMaps.push(picked.id);
+        nextSelectedMap = picked.id;
+      } else {
+        isDuplicate = true;
+        duplicateCoins = computeCaseDuplicateRefund(picked.price, def.price);
+        nextCoins += duplicateCoins;
+      }
     }
   } else {
     rewardType = 'coins';
     const [minC, maxC] = def.coinDropRange;
-    coinsAwarded = Math.round((minC + randomFn() * (maxC - minC)) / 50) * 50;
+    coinsAwarded = Math.round((minC + randomFn() * (maxC - minC)) / 100) * 100;
     nextCoins += coinsAwarded;
   }
 
@@ -1735,10 +1913,12 @@ export function openLootCaseInSave(
     unlockedSkins: nextSkins,
     unlockedTrails: nextTrails,
     unlockedPets: nextPets,
+    unlockedMaps: nextMaps,
     selectedCharacter: nextSelectedChar,
     selectedSkins: nextSelectedSkins,
     selectedTrail: nextSelectedTrail,
     selectedPet: nextSelectedPet,
+    selectedMap: nextSelectedMap,
   };
 
   return {
@@ -1751,11 +1931,13 @@ export function openLootCaseInSave(
       skinId,
       trailId,
       petId,
+      mapId,
       isDuplicate,
       duplicateCoins,
       save: nextSave,
     },
   };
 }
+
 
 

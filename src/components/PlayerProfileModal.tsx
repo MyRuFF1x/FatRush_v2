@@ -7,6 +7,7 @@ import {
   Flame,
   Gift,
   Heart,
+  KeyRound,
   MessageCircle,
   Send,
   Shield,
@@ -17,6 +18,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { ChangePasswordModal } from './AccountModals';
 import { AudioEngine } from '../game/Audio';
 import { SKINS } from '../game/data';
 import {
@@ -86,6 +88,8 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const [friendBusy, setFriendBusy] = useState(false);
   const [inviteSent, setInviteSent] = useState(false);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [passwordChangedOk, setPasswordChangedOk] = useState(false);
 
   useEffect(() => {
     ensureThumbnailsGenerated();
@@ -518,6 +522,40 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                 </div>
               </div>
 
+              {/* Account Management for Own Cloud Profile */}
+              {isSelf && loggedIn && currentUserNickname && !isBot && (
+                <div
+                  data-testid="profile-account-management"
+                  className="rounded-2xl bg-slate-900/90 border border-amber-400/40 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-300">
+                      <KeyRound className="w-4 h-4 shrink-0" />
+                      <span>{dict.profileModal.accountManagementTitle}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="profile-change-password-btn"
+                    onClick={() => {
+                      AudioEngine.playClick();
+                      setPasswordChangedOk(false);
+                      setChangePasswordOpen(true);
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/55 text-amber-200 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+                  >
+                    <KeyRound className="w-4 h-4 shrink-0" />
+                    <span>{dict.profileModal.changePasswordBtn}</span>
+                  </button>
+                  {passwordChangedOk && (
+                    <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/60 px-3 py-2 text-xs font-black text-emerald-200 flex items-center gap-1.5">
+                      <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+                      <span>{dict.settingsLabels.changePasswordSuccessBanner}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Actions for Other Real Players */}
               {!isSelf && !isBot && (
                 <>
@@ -689,6 +727,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
           )}
         </div>
       </div>
+
+      {changePasswordOpen && currentUserNickname && (
+        <ChangePasswordModal
+          lang={lang}
+          nickname={currentUserNickname}
+          onClose={() => setChangePasswordOpen(false)}
+          onSuccess={() => setPasswordChangedOk(true)}
+        />
+      )}
     </div>
   );
 };

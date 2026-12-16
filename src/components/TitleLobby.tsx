@@ -23,6 +23,7 @@ import {
   ShoppingBag,
   Smile,
   Sparkles,
+  Swords,
   Ticket,
   Trophy,
   User,
@@ -30,6 +31,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { AudioEngine } from '../game/Audio';
 import { DEFAULT_KEYBINDINGS, EMOTES, GAME_CONSTANTS, MAPS } from '../game/data';
@@ -42,6 +44,7 @@ import {
   RARITY_COLORS,
 } from '../game/rules';
 import { ensureThumbnailsGenerated, getMapThumbnail } from '../game/SkinThumbnails';
+import { LanguageFlagIcon, LanguageModal } from './LanguageSelector';
 import {
   EmoteAnimId,
   GameMode,
@@ -88,6 +91,8 @@ interface TitleLobbyProps {
   onOpenOnline: () => void;
   onOpenWheel: () => void;
   onStartTutorial: () => void;
+  onlineModeSelected?: boolean;
+  onSelectOnlineMode?: () => void;
   onSelectMode: (mode: GameMode) => void;
   onChangeLang: (lang: Language) => void;
   onToggleMute: () => void;
@@ -131,6 +136,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   onOpenOnline,
   onOpenWheel,
   onStartTutorial,
+  onlineModeSelected = false,
+  onSelectOnlineMode,
   onSelectMode,
   onChangeLang,
   onToggleMute,
@@ -142,6 +149,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   const modes: GameMode[] = ['endless', 'special'];
   const rankedFmt: '1v1' | '2v2' = save.rankedFormat === '2v2' ? '2v2' : '1v1';
   const [thumbsReady, setThumbsReady] = useState(false);
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [modePickerOpen, setModePickerOpen] = useState(false);
 
   useEffect(() => {
     ensureThumbnailsGenerated();
@@ -171,12 +180,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   const jumpKeyLabel = formatKeyCodeLabel(kb.jump, save.language);
   const dashKeyLabel = formatKeyCodeLabel(kb.dash, save.language);
   const pauseKeyLabel = formatKeyCodeLabel(kb.pause, save.language);
-  const dynamicControlHint =
-    save.language === 'ru'
-      ? `${moveKeysLabel} / Стрелки - Движение · ${jumpKeyLabel} - Прыжок · ${dashKeyLabel} / ПКМ - Рывок · ${pauseKeyLabel} - Пауза`
-      : save.language === 'es'
-        ? `${moveKeysLabel} / Flechas - Mover · ${jumpKeyLabel} - Saltar · ${dashKeyLabel} / Clic Der. - Dash · ${pauseKeyLabel} - Pausa`
-        : `${moveKeysLabel} / Arrows - Move · ${jumpKeyLabel} - Jump · ${dashKeyLabel} / RMB - Dash · ${pauseKeyLabel} - Pause`;
+  const dynamicControlHint = `${moveKeysLabel} / ${dict.lobby.hintArrows} — ${dict.lobby.hintMove} · ${jumpKeyLabel} — ${dict.lobby.hintJump} · ${dashKeyLabel} — ${dict.lobby.hintDash} · ${pauseKeyLabel} — ${dict.lobby.hintPause}`;
 
   const leftTiles: NavTileDef[] = [
     {
@@ -522,9 +526,9 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             data-tutorial-id="modes"
             className="bg-slate-950/90 border-2 border-slate-600/70 border-b-4 border-b-slate-950 rounded-2xl p-2 flex flex-col gap-1.5 shadow-xl"
           >
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {modes.map((m) => {
-                const active = save.selectedMode === m;
+                const active = !onlineModeSelected && save.selectedMode === m;
                 const isSpecial = m === 'special';
                 return (
                   <button
@@ -533,7 +537,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                     data-testid={`mode-btn-${m}`}
                     onMouseEnter={playHoverSound}
                     onClick={() => onSelectMode(m)}
-                    className={`relative px-2 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
+                    className={`relative px-1.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
                       active
                         ? isSpecial
                           ? 'bg-gradient-to-b from-fuchsia-300 via-purple-500 to-indigo-700 border-fuchsia-200/80 border-b-purple-950 text-white shadow-lg ring-1 ring-amber-200/80'
@@ -550,6 +554,24 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                data-testid="mode-btn-online"
+                onMouseEnter={playHoverSound}
+                onClick={() => {
+                  if (onSelectOnlineMode) onSelectOnlineMode();
+                  else onOpenOnline();
+                }}
+                className={`relative px-1.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
+                  onlineModeSelected
+                    ? 'bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 border-sky-100 border-b-blue-900 text-white shadow-lg ring-1 ring-sky-200/80'
+                    : 'bg-gradient-to-b from-slate-800 to-slate-900 border-sky-500/45 border-b-slate-950 text-sky-200 hover:brightness-115'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span className="break-words">{dict.lobby.onlineModeTitle}</span>
+              </button>
             </div>
 
             {/* Prominent Gold-Purple Ranked Card */}
@@ -566,7 +588,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                 }
               }}
               className={`rounded-xl px-2.5 py-2 border-2 border-b-[4px] transition cursor-pointer flex flex-col gap-1.5 text-left ${
-                save.selectedMode === 'ranked'
+                !onlineModeSelected && save.selectedMode === 'ranked'
                   ? 'bg-gradient-to-br from-amber-400/35 via-purple-600/85 to-indigo-950 border-amber-300 border-b-purple-950 ring-2 ring-amber-200/80 shadow-[0_0_18px_rgba(251,191,36,0.4)]'
                   : 'bg-gradient-to-br from-amber-500/18 via-purple-900/75 to-slate-950 border-amber-400/60 border-b-purple-950 hover:brightness-110'
               }`}
@@ -624,11 +646,13 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
               </div>
             </div>
 
-            {save.selectedMode !== 'ranked' && (
+            {(onlineModeSelected || save.selectedMode !== 'ranked') && (
               <p className="text-[10px] sm:text-[11px] text-slate-200 px-1 font-semibold leading-snug line-clamp-2">
-                {save.selectedMode === 'special' && specialChallengeDesc
-                  ? specialChallengeDesc
-                  : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
+                {onlineModeSelected
+                  ? dict.online.formatPickerSubtitle
+                  : save.selectedMode === 'special' && specialChallengeDesc
+                    ? specialChallengeDesc
+                    : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
               </p>
             )}
             {(save.activeBoosters?.coinMult20 || save.activeBoosters?.startWeight15) && (
@@ -707,24 +731,26 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <div className="flex items-center bg-slate-900/95 border-2 border-slate-600 border-b-4 border-b-slate-950 rounded-2xl p-1 gap-0.5 shadow-lg">
-              <Globe className="w-4 h-4 text-sky-400 ml-1 hidden sm:block" />
-              {(['ru', 'en', 'es'] as Language[]).map((lng) => (
-                <button
-                  key={lng}
-                  type="button"
-                  onMouseEnter={playHoverSound}
-                  onClick={() => onChangeLang(lng)}
-                  className={`px-2 py-1 rounded-xl text-[10px] sm:text-xs font-black uppercase cursor-pointer transition ${
-                    save.language === lng
-                      ? 'bg-gradient-to-b from-sky-300 to-blue-600 text-white shadow'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {lng}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              id="lobby-language-btn"
+              data-testid="lobby-language-btn"
+              onMouseEnter={playHoverSound}
+              onClick={() => {
+                AudioEngine.playClick();
+                setLangModalOpen(true);
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 sm:py-2 rounded-2xl bg-slate-900/95 border-2 border-slate-600 border-b-4 border-b-slate-950 hover:border-amber-400 text-white cursor-pointer shadow-lg transition"
+            >
+              <Globe className="w-4 h-4 text-sky-400 shrink-0" />
+              <LanguageFlagIcon
+                lang={save.language}
+                className="w-5 h-3.5 rounded-[3px] shadow-sm shrink-0"
+              />
+              <span className="text-[11px] sm:text-xs font-black uppercase tracking-wide hidden sm:inline">
+                {dict.languageModal.button}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -920,13 +946,23 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             })}
           </div>
 
-          {/* Bottom-Right: Selected Map Card + Giant Play Online & Play Solo CTAs */}
-          <div className="pointer-events-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-2 sm:gap-2.5 shrink-0">
+          {/* Bottom-Right: Selected Map & Mode Card + Single Main Launch CTA */}
+          <div className="pointer-events-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
+              data-testid="lobby-mode-map-card"
               onMouseEnter={playHoverSound}
-              onClick={() => onOpenModal('maps')}
-              className={`sm:-skew-x-3 rounded-2xl bg-slate-900/92 border-2 ${currentMapRarity.border} border-b-[5px] border-b-slate-950 p-2 sm:px-3 sm:py-2 shadow-xl hover:brightness-110 active:translate-y-0.5 transition cursor-pointer flex items-center gap-2.5 text-left`}
+              onClick={() => {
+                AudioEngine.playClick();
+                setModePickerOpen(true);
+              }}
+              className={`sm:-skew-x-3 rounded-2xl bg-slate-900/92 border-2 ${
+                onlineModeSelected
+                  ? 'border-sky-400'
+                  : save.selectedMode === 'ranked'
+                    ? 'border-amber-400'
+                    : currentMapRarity.border
+              } border-b-[5px] border-b-slate-950 p-2 sm:px-3.5 sm:py-2.5 shadow-xl hover:brightness-110 active:translate-y-0.5 transition cursor-pointer flex items-center gap-2.5 text-left`}
             >
               <div className="sm:skew-x-3 flex items-center gap-2.5 w-full">
                 <div className="w-16 h-11 sm:w-20 sm:h-12 rounded-xl overflow-hidden border border-white/30 bg-slate-800 shrink-0">
@@ -943,70 +979,80 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
                     <span>{dict.shopLabels.selectedMapLabel}</span>
-                    {save.selectedMode === 'ranked' && (
+                    {onlineModeSelected ? (
+                      <span
+                        data-testid="selected-map-online-badge"
+                        className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-sky-400 to-blue-600 text-white text-[9px] font-black uppercase"
+                      >
+                        {dict.lobby.onlineModeTitle}
+                      </span>
+                    ) : save.selectedMode === 'ranked' ? (
                       <span
                         data-testid="selected-map-ranked-badge"
                         className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-purple-600 text-white text-[9px] font-black uppercase"
                       >
                         {dict.online.rankedTitle} · {rankedFmt}
                       </span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="font-black text-xs sm:text-sm text-white truncate">
                     {currentMapInfo.name}
                   </div>
-                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate max-w-[205px]">
-                    {(dict.modes[save.selectedMode] ?? dict.modes.endless).name} · {currentMapInfo.mechanicName}
+                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate max-w-[215px]">
+                    {onlineModeSelected
+                      ? `${dict.lobby.onlineModeTitle} · ${currentMapInfo.mechanicName}`
+                      : `${(dict.modes[save.selectedMode] ?? dict.modes.endless).name} · ${currentMapInfo.mechanicName}`}
                   </div>
                 </div>
               </div>
             </button>
 
-            <div className="grid grid-cols-2 sm:flex items-stretch gap-2">
-              <button
-                type="button"
-                data-testid="play-online-btn"
-                onMouseEnter={playHoverSound}
-                onClick={onOpenOnline}
-                className="sm:-skew-x-3 py-3 sm:py-3.5 px-3 sm:px-5 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 text-white font-black text-xs sm:text-base tracking-wide border-2 border-sky-100 border-b-[6px] border-b-blue-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
+            <button
+              type="button"
+              data-testid={
+                onlineModeSelected
+                  ? 'play-online-main-btn'
+                  : save.selectedMode === 'ranked'
+                    ? 'play-ranked-main-btn'
+                    : 'main-play-btn'
+              }
+              data-start="true"
+              onMouseEnter={playHoverSound}
+              onClick={() => {
+                if (onlineModeSelected) {
+                  onOpenOnline();
+                } else if (save.selectedMode === 'ranked') {
+                  if (onStartRanked) onStartRanked();
+                  else onStart();
+                } else {
+                  onStart();
+                }
+              }}
+              className={`sm:-skew-x-3 py-3.5 sm:py-4 px-6 sm:px-9 rounded-2xl font-black text-base sm:text-xl tracking-wider border-2 border-b-[6px] hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2.5 cursor-pointer transition ${
+                onlineModeSelected
+                  ? 'bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 text-white border-sky-100 border-b-blue-900 shadow-[0_12px_32px_rgba(56,189,248,0.45)]'
+                  : save.selectedMode === 'ranked'
+                    ? 'bg-gradient-to-b from-yellow-300 via-amber-400 to-purple-600 text-white border-yellow-100 border-b-purple-950 shadow-[0_12px_32px_rgba(251,191,36,0.48)]'
+                    : 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 border-yellow-100 border-b-orange-900 shadow-[0_12px_32px_rgba(251,191,36,0.45)]'
+              }`}
+            >
+              <span
+                className={`sm:skew-x-3 flex items-center gap-2 uppercase font-black ${
+                  onlineModeSelected || save.selectedMode === 'ranked'
+                    ? '[text-shadow:0_2px_0_rgba(15,23,42,0.85)]'
+                    : ''
+                }`}
               >
-                <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
-                  <Users className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow" />
-                  <span className="drop-shadow-[0_2px_0_rgba(30,58,138,0.8)]">
-                    {dict.online.playOnline}
-                  </span>
-                </span>
-              </button>
-
-              {save.selectedMode === 'ranked' ? (
-                <button
-                  type="button"
-                  data-testid="play-ranked-main-btn"
-                  data-start="true"
-                  onMouseEnter={playHoverSound}
-                  onClick={() => (onStartRanked ? onStartRanked() : onStart())}
-                  className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-purple-600 text-white font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-purple-950 shadow-[0_0_24px_rgba(251,191,36,0.45)] hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
-                >
-                  <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase [text-shadow:0_2px_0_#000]">
-                    <Crown className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 text-yellow-100" />
-                    <span>{dict.online.playRanked}</span>
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  data-start="true"
-                  onMouseEnter={playHoverSound}
-                  onClick={onStart}
-                  className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-orange-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
-                >
-                  <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
-                    <Play className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 fill-slate-950" />
-                    <span>{dict.online.playSolo}</span>
-                  </span>
-                </button>
-              )}
-            </div>
+                {onlineModeSelected ? (
+                  <Users className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
+                ) : save.selectedMode === 'ranked' ? (
+                  <Crown className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 text-yellow-100" />
+                ) : (
+                  <Play className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 fill-slate-950" />
+                )}
+                <span>{dict.lobby.mainPlayBtn}</span>
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1017,6 +1063,171 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
           </p>
         </div>
       </div>
+
+      {/* Mode & Map Selection Modal (opened from bottom-right Card) */}
+      {modePickerOpen && (
+        <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div
+            data-testid="lobby-mode-picker-modal"
+            className="w-full max-w-lg rounded-3xl bg-slate-950 border-2 border-amber-400/80 shadow-[0_24px_75px_rgba(0,0,0,0.85)] p-5 text-white space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2 font-black text-base sm:text-lg text-amber-300 uppercase tracking-wide">
+                <Swords className="w-5 h-5 shrink-0" />
+                <span>{dict.lobby.modePickerTitle}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModePickerOpen(false)}
+                aria-label={dict.settingsLabels.close}
+                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* 1. Casual Mode (Endless / Special Challenge) */}
+              <div
+                className={`rounded-2xl border-2 p-3.5 space-y-2.5 transition ${
+                  !onlineModeSelected && save.selectedMode !== 'ranked'
+                    ? 'bg-amber-950/35 border-amber-400 shadow-lg'
+                    : 'bg-slate-900/90 border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-black text-sm text-amber-300 uppercase">
+                    <Play className="w-4 h-4 fill-amber-300 shrink-0" />
+                    <span>{dict.lobby.casualModeTitle}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {modes.map((m) => {
+                    const active = !onlineModeSelected && save.selectedMode === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          onSelectMode(m);
+                          setModePickerOpen(false);
+                        }}
+                        className={`py-2 px-3 rounded-xl text-xs font-black uppercase border cursor-pointer transition ${
+                          active
+                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 border-yellow-100 text-slate-950 shadow'
+                            : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-200'
+                        }`}
+                      >
+                        {dict.modes[m].name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Online 1v1–4v4 */}
+              <button
+                type="button"
+                data-testid="picker-select-online"
+                onClick={() => {
+                  onSelectOnlineMode?.();
+                  setModePickerOpen(false);
+                }}
+                className={`w-full text-left rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 cursor-pointer transition ${
+                  onlineModeSelected
+                    ? 'bg-sky-950/60 border-sky-400 shadow-lg'
+                    : 'bg-slate-900/90 border-slate-700 hover:border-sky-400/70'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 font-black text-sm text-sky-300 uppercase">
+                    <Users className="w-4 h-4 shrink-0" />
+                    <span>{dict.lobby.onlineModeTitle}</span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-300 mt-0.5">
+                    {dict.online.formatPickerSubtitle}
+                  </p>
+                </div>
+                {onlineModeSelected && <Check className="w-5 h-5 text-sky-300 shrink-0" />}
+              </button>
+
+              {/* 3. Ranked 🏆 */}
+              <div
+                className={`rounded-2xl border-2 p-3.5 space-y-2 transition ${
+                  !onlineModeSelected && save.selectedMode === 'ranked'
+                    ? 'bg-gradient-to-br from-amber-500/25 via-purple-900/70 to-slate-950 border-amber-400 shadow-lg'
+                    : 'bg-slate-900/90 border-slate-700 hover:border-amber-400/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    data-testid="picker-select-ranked"
+                    onClick={() => {
+                      onSelectMode('ranked');
+                      setModePickerOpen(false);
+                    }}
+                    className="flex items-center gap-2 font-black text-sm text-amber-300 uppercase cursor-pointer text-left flex-1"
+                  >
+                    <Crown className="w-4 h-4 shrink-0" />
+                    <span>{dict.modes.ranked.name}</span>
+                  </button>
+                  <div className="flex items-center bg-slate-950/90 border border-amber-400/50 rounded-lg p-0.5 gap-1">
+                    {(['1v1', '2v2'] as const).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        onClick={() => {
+                          AudioEngine.playClick();
+                          onSelectMode('ranked');
+                          onSelectRankedFormat?.(fmt);
+                          setModePickerOpen(false);
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase cursor-pointer transition ${
+                          rankedFmt === fmt
+                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[11px] font-semibold text-amber-100/90">
+                  {dict.online.rankedRulesLine}
+                </p>
+              </div>
+            </div>
+
+            {/* Map Selector Shortcut */}
+            <button
+              type="button"
+              data-testid="picker-open-maps-btn"
+              onClick={() => {
+                setModePickerOpen(false);
+                onOpenModal('maps');
+              }}
+              className="w-full py-2.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-300 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
+            >
+              <MapIcon className="w-4 h-4 shrink-0" />
+              <span>
+                {dict.lobby.changeMapBtn}: {currentMapInfo.name}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {langModalOpen && (
+        <div className="pointer-events-auto">
+          <LanguageModal
+            currentLang={save.language}
+            onSelect={onChangeLang}
+            onClose={() => setLangModalOpen(false)}
+          />
+        </div>
+      )}
     </div>
   );
 };

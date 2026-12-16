@@ -22,6 +22,13 @@ import {
   TrailId,
   VictoryAnimId,
 } from './types';
+import { ukDict } from './locales/uk';
+import { deDict } from './locales/de';
+import { plDict } from './locales/pl';
+import { frDict } from './locales/fr';
+import { ptDict } from './locales/pt';
+import { jaDict } from './locales/ja';
+import { koDict } from './locales/ko';
 
 export interface TranslationDict {
   appTitle: string;
@@ -35,6 +42,12 @@ export interface TranslationDict {
   friendsBtn: string;
   settings: string;
   language: string;
+  languageModal: {
+    button: string;
+    title: string;
+    subtitle: string;
+    close: string;
+  };
   controlHint: string;
   passiveLabel: string;
   passives: Record<CharacterId, { name: string; desc: string }>;
@@ -229,6 +242,7 @@ export interface TranslationDict {
     close: string;
     logoutBtn: string;
     cloudAccountLabel: string;
+    changePasswordButton: string;
     changePasswordTitle: string;
     currentPasswordLabel: string;
     newPasswordLabel: string;
@@ -236,11 +250,13 @@ export interface TranslationDict {
     changePasswordBtn: string;
     changePasswordSaving: string;
     changePasswordSuccess: string;
+    changePasswordSuccessBanner: string;
     changePasswordErrWrong: string;
     changePasswordErrMismatch: string;
     changePasswordErrShort: string;
     changePasswordErrNotLoggedIn: string;
     changePasswordErrOtherDevice: string;
+    changePasswordNetworkErr: string;
     controlsTitle: string;
     resetKeybindings: string;
     pressKeyPrompt: string;
@@ -260,6 +276,32 @@ export interface TranslationDict {
     resetModalWrongPassword: string;
     resetModalNetworkError: string;
     resetBannerText: string;
+    deleteAccountBtn: string;
+  };
+  deleteAccount: {
+    title: string;
+    stepLabel: string;
+    ofLabel: string;
+    step1Headline: string;
+    step1Warning: string;
+    trophiesLabel: string;
+    coinsLabel: string;
+    skinsLabel: string;
+    keepAccountBtn: string;
+    continueStep2Btn: string;
+    step2Headline: string;
+    step2Checkbox: string;
+    step2TimerLabel: string;
+    backBtn: string;
+    continueStep3Btn: string;
+    step3Headline: string;
+    step3InstructionPrefix: string;
+    step3InputPlaceholder: string;
+    finalDeleteBtn: string;
+    deletingBtn: string;
+    errNetwork: string;
+    farewellTitle: string;
+    farewellSubtitle: string;
   };
   questsLabels: {
     dailyTitle: string;
@@ -317,6 +359,7 @@ export interface TranslationDict {
     clansEmpty: string;
     loading: string;
     refreshBtn: string;
+    syncBtn: string;
     bestWeightStat: string;
     bestTimeStat: string;
     onlineWinsStat: string;
@@ -373,6 +416,17 @@ export interface TranslationDict {
     skinRewardLabel: string;
     trailRewardLabel: string;
     petRewardLabel: string;
+    mapRewardLabel: string;
+    oddsBtn: string;
+    oddsTitle: string;
+    oddsSubtitle: string;
+    duplicateRuleNote: string;
+    shopPriceLabel: string;
+    categoryCoins: string;
+    categorySkins: string;
+    categoryPets: string;
+    categoryTrails: string;
+    categoryMaps: string;
     notEnoughCoins: string;
     close: string;
     names: Record<CaseId, { name: string; desc: string }>;
@@ -414,6 +468,8 @@ export interface TranslationDict {
     indexProgressLabel: string;
     selfProfileBadge: string;
     loginRequiredHint: string;
+    accountManagementTitle: string;
+    changePasswordBtn: string;
   };
   lobby: {
     onlinePlayersPrefix: string;
@@ -441,6 +497,16 @@ export interface TranslationDict {
     controlsCompact: string;
     clickCharacterHint: string;
     leagueExclusiveBadge: string;
+    hintArrows: string;
+    hintMove: string;
+    hintJump: string;
+    hintDash: string;
+    hintPause: string;
+    mainPlayBtn: string;
+    modePickerTitle: string;
+    casualModeTitle: string;
+    onlineModeTitle: string;
+    changeMapBtn: string;
   };
   auth: {
     titleRegister: string;
@@ -506,6 +572,11 @@ export interface TranslationDict {
     chatGiftBtn: string;
     unreadLabel: string;
     viewProfileBtn: string;
+    syncBtn: string;
+    partyFull: string;
+    alreadyInParty: string;
+    playerOffline: string;
+    partySent: string;
   };
   emotesData: Record<EmoteAnimId, { name: string; desc: string }>;
   victoryAnimsData: Record<VictoryAnimId, { name: string; desc: string }>;
@@ -817,6 +888,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     friendsBtn: 'Друзья',
     settings: 'Настройки',
     language: 'Язык',
+    languageModal: {
+      button: 'ЯЗЫКИ',
+      title: 'Выбор языка',
+      subtitle: 'Мгновенно переводит весь интерфейс игры',
+      close: 'Закрыть',
+    },
     controlHint: 'WASD / Стрелки — Движение · Пробел — Прыжок · Shift / ПКМ — Рывок · F — Способность · Esc — Пауза',
     passiveLabel: 'ПАССИВКА БОЙЦА',
     passives: {
@@ -843,8 +920,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     },
     skinAbilities: {
       bob_god_flash: {
-        name: 'Небесная вспышка',
-        desc: 'Столб света и молния! Даёт +15 кг, снимает яд и замедления, призывает Золотой Дождь из 6 бургеров и пицц (×1.25 вес, ×1.5 монеты), магнит 7.5м и неуязвимость на 5с! (КД 65с)',
+        name: 'Гнев Бога',
+        desc: 'Столб света и молния! Даёт +15 кг, снимает яд и замедления, разбрасывает по всей арене 6 Золотых Бургеров и Пицц (×1.8 вес, ×1.5 монеты) и даёт золотой щит неуязвимости на 5с! (КД 90с)',
       },
       bob_darklord_magnet: {
         name: 'Тёмный магнит',
@@ -1160,18 +1237,21 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       close: 'Закрыть',
       logoutBtn: 'Выйти из аккаунта',
       cloudAccountLabel: 'Облачный аккаунт',
-      changePasswordTitle: 'СМЕНИТЬ ПАРОЛЬ',
+      changePasswordButton: '🔑 Изменить пароль',
+      changePasswordTitle: 'ИЗМЕНИТЬ ПАРОЛЬ',
       currentPasswordLabel: 'Текущий пароль',
       newPasswordLabel: 'Новый пароль',
-      confirmPasswordLabel: 'Подтверди новый пароль',
-      changePasswordBtn: 'Обновить пароль',
+      confirmPasswordLabel: 'Повторите новый пароль',
+      changePasswordBtn: 'Сохранить пароль',
       changePasswordSaving: 'Сохранение...',
       changePasswordSuccess: 'Пароль успешно изменён!',
+      changePasswordSuccessBanner: '✅ Пароль успешно изменён!',
       changePasswordErrWrong: 'Неверный текущий пароль!',
       changePasswordErrMismatch: 'Новые пароли не совпадают!',
       changePasswordErrShort: 'Новый пароль должен быть не короче 4 символов.',
       changePasswordErrNotLoggedIn: 'Войди в облачный аккаунт, чтобы сменить пароль.',
       changePasswordErrOtherDevice: 'Смена пароля доступна только на устройстве регистрации.',
+      changePasswordNetworkErr: 'Ошибка сети при смене пароля.',
       controlsTitle: 'Управление / Назначение клавиш',
       resetKeybindings: 'Сбросить по умолчанию',
       pressKeyPrompt: 'Нажмите клавишу...',
@@ -1206,6 +1286,32 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       resetModalWrongPassword: 'Неверный пароль!',
       resetModalNetworkError: 'Ошибка сети при проверке пароля.',
       resetBannerText: '💥 ПРОГРЕСС АККАУНТА ПОЛНОСТЬЮ СБРОШЕН!',
+      deleteAccountBtn: '🗑️ Удалить аккаунт',
+    },
+    deleteAccount: {
+      title: 'УДАЛЕНИЕ АККАУНТА',
+      stepLabel: 'Шаг',
+      ofLabel: 'из',
+      step1Headline: 'Вы действительно хотите навсегда удалить свой аккаунт?',
+      step1Warning: 'Все кубки, монеты, открытые скины, питомцы, статистика и участие в клане будут уничтожены безвозвратно!',
+      trophiesLabel: 'Кубки',
+      coinsLabel: 'Монеты',
+      skinsLabel: 'Скины',
+      keepAccountBtn: '🛡️ Оставить аккаунт',
+      continueStep2Btn: 'Продолжить удаление →',
+      step2Headline: 'Подтвердите необратимость удаления',
+      step2Checkbox: 'Я понимаю, что аккаунт и весь прогресс будут стёрты без возможности восстановления',
+      step2TimerLabel: 'Кнопка разблокируется через',
+      backBtn: '← Назад',
+      continueStep3Btn: 'Далее к финалу →',
+      step3Headline: 'Финальное подтверждение',
+      step3InstructionPrefix: 'Введите точный никнейм вашего аккаунта для окончательного удаления:',
+      step3InputPlaceholder: 'Введите точный никнейм...',
+      finalDeleteBtn: '💥 УДАЛИТЬ АККАУНТ НАВСЕГДА',
+      deletingBtn: 'Удаление...',
+      errNetwork: 'Не удалось удалить аккаунт из-за ошибки сети. Попробуйте ещё раз.',
+      farewellTitle: 'Аккаунт удалён',
+      farewellSubtitle: 'До новых встреч в FAT RUSH!',
     },
     questsLabels: {
       dailyTitle: 'Ежедневные задания',
@@ -1344,6 +1450,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       clansEmpty: 'Пока не создано ни одного клана.',
       loading: 'Загрузка рейтинга...',
       refreshBtn: 'Обновить',
+      syncBtn: '🔄 Синхронизировать',
       bestWeightStat: 'Лучший вес',
       bestTimeStat: 'Лучшее время',
       onlineWinsStat: 'Побед в онлайне',
@@ -1395,32 +1502,43 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     casesModal: {
       button: 'КЕЙСЫ',
       title: 'КЕЙСЫ И НАГРАДЫ',
-      subtitle: 'Открывай бесплатные кейсы за новые лиги или покупай за монеты: внутри скины, шлейфы и редкие питомцы!',
+      subtitle: 'Крутые 3D-кейсы за лиги и монеты: чем выше цена предмета в магазине, тем реже он падает!',
       freeCountBadge: 'Бесплатно',
       openFreeBtn: 'ОТКРЫТЬ БЕСПЛАТНО',
       buyAndOpenBtn: 'КУПИТЬ И ОТКРЫТЬ',
       freeLabel: 'БЕСПЛАТНО',
       openingLabel: 'ОТКРЫВАЕМ КЕЙС...',
       rewardTitle: 'ВЫПАЛА НАГРАДА!',
-      duplicateNote: 'Предмет уже в коллекции — начислена компенсация монетами!',
+      duplicateNote: 'Предмет уже в коллекции — компенсация 45% (до цены кейса):',
       coinsRewardLabel: 'Монеты',
       skinRewardLabel: 'Новый скин',
       trailRewardLabel: 'Новый шлейф',
       petRewardLabel: 'Новый питомец',
+      mapRewardLabel: 'Новая карта',
+      oddsBtn: '🔍 Шансы и содержимое',
+      oddsTitle: 'ШАНСЫ И СОДЕРЖИМОЕ',
+      oddsSubtitle: 'Точный шанс каждого предмета рассчитывается динамически от его цены в магазине.',
+      duplicateRuleNote: 'Дубликат возвращает 45% цены предмета (но не больше стоимости самого кейса).',
+      shopPriceLabel: 'Цена в магазине',
+      categoryCoins: 'Монеты',
+      categorySkins: 'Скины',
+      categoryPets: 'Питомцы',
+      categoryTrails: 'Шлейфы',
+      categoryMaps: 'Карты / Арены',
       notEnoughCoins: 'Недостаточно монет',
       close: 'Закрыть',
       names: {
         burger_box: {
           name: 'Обычный Бургер-Бокс',
-          desc: 'Шанс на монеты, редкие скины и сочные шлейфы арены.',
+          desc: 'Монеты (3 000 – 15 000), скины, питомцы, шлейфы и карты до 60 000 монет.',
         },
         neon_case: {
           name: 'Эпический Неон-Кейс',
-          desc: 'Повышенный шанс на эпические и легендарные скины, шлейфы и питомцев!',
+          desc: 'Монеты (15 000 – 55 000), редкие и легендарные награды + ультра-редкий шанс на «Bob Бог»!',
         },
         gold_safe: {
           name: 'Легендарный Золотой Сейф',
-          desc: 'Максимум монет и высокий шанс на легендарные скины и топ-питомцев!',
+          desc: '40 000 – 140 000 монет, элитные скины, редкие питомцы, арены и повышенный шанс на «Bob Бог»!',
         },
       },
     },
@@ -1461,6 +1579,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       indexProgressLabel: 'Индекс скинов',
       selfProfileBadge: 'Твой профиль',
       loginRequiredHint: 'Войди в облачный аккаунт, чтобы дарить монеты, ставить респект и писать друзьям.',
+      accountManagementTitle: 'Управление аккаунтом',
+      changePasswordBtn: '🔑 Изменить пароль',
     },
     lobby: {
       onlinePlayersPrefix: 'В сети сейчас:',
@@ -1488,6 +1608,16 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       controlsCompact: 'WASD • ПРОБЕЛ • SHIFT • F',
       clickCharacterHint: 'Нажми на бойца',
       leagueExclusiveBadge: 'Лига Мастер (2000+ 🏆)',
+      hintArrows: 'Стрелки',
+      hintMove: 'Движение',
+      hintJump: 'Прыжок',
+      hintDash: 'Рывок / ПКМ',
+      hintPause: 'Пауза',
+      mainPlayBtn: 'ИГРАТЬ >>>',
+      modePickerTitle: 'ВЫБОР РЕЖИМА И КАРТЫ',
+      casualModeTitle: 'Обычный режим',
+      onlineModeTitle: 'Онлайн 1v1–4v4',
+      changeMapBtn: 'Выбрать карту',
     },
     auth: {
       titleRegister: 'СОЗДАНИЕ АККАУНТА',
@@ -1553,6 +1683,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       chatGiftBtn: '🎁 Подарить',
       unreadLabel: 'новых',
       viewProfileBtn: 'Профиль',
+      syncBtn: '🔄 Синхронизировать',
+      partyFull: 'Группа заполнена',
+      alreadyInParty: 'Уже в группе',
+      playerOffline: 'Игрок не в сети',
+      partySent: 'В группе!',
     },
     emotesData: {
       wave: { name: 'Приветствие', desc: 'Дружелюбный взмах рукой и наклон головы' },
@@ -2103,6 +2238,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     friendsBtn: 'Friends',
     settings: 'Settings',
     language: 'Language',
+    languageModal: {
+      button: 'LANGUAGES',
+      title: 'Select Language',
+      subtitle: 'Translates the entire game interface instantly',
+      close: 'Close',
+    },
     controlHint: 'WASD / Arrows — Move · Space — Jump · Shift / RMB — Dash · F — Ability · Esc — Pause',
     passiveLabel: 'FIGHTER PASSIVE',
     passives: {
@@ -2129,8 +2270,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     },
     skinAbilities: {
       bob_god_flash: {
-        name: 'Heavenly Flash',
-        desc: 'Light pillar & lightning! Instant +15 kg, cleanses poison & slows, spawns Golden Rain of 6 burgers & pizzas (×1.25 weight, ×1.5 coins), 7.5m magnet & invulnerability for 5s! (CD 65s)',
+        name: "God's Wrath",
+        desc: 'Light pillar & lightning! Grants +15 kg, cleanses poison & slows, scatters 6 Golden Burgers & Pizzas across the arena (×1.8 weight, ×1.5 coins) and a golden invulnerability shield for 5s! (CD 90s)',
       },
       bob_darklord_magnet: {
         name: 'Dark Magnet',
@@ -2446,18 +2587,21 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       close: 'Close',
       logoutBtn: 'Sign Out',
       cloudAccountLabel: 'Cloud Account',
+      changePasswordButton: '🔑 Change Password',
       changePasswordTitle: 'CHANGE PASSWORD',
       currentPasswordLabel: 'Current Password',
       newPasswordLabel: 'New Password',
       confirmPasswordLabel: 'Confirm New Password',
-      changePasswordBtn: 'Update Password',
+      changePasswordBtn: 'Save Password',
       changePasswordSaving: 'Saving...',
       changePasswordSuccess: 'Password successfully changed!',
+      changePasswordSuccessBanner: '✅ Password successfully changed!',
       changePasswordErrWrong: 'Wrong current password!',
       changePasswordErrMismatch: 'New passwords do not match!',
       changePasswordErrShort: 'New password must be at least 4 characters.',
       changePasswordErrNotLoggedIn: 'Sign in to a cloud account to change password.',
       changePasswordErrOtherDevice: 'Password change is only allowed on the registered device.',
+      changePasswordNetworkErr: 'Network error while changing password.',
       controlsTitle: 'Controls / Keybindings',
       resetKeybindings: 'Reset to Defaults',
       pressKeyPrompt: 'Press a key...',
@@ -2492,6 +2636,32 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       resetModalWrongPassword: 'Wrong password!',
       resetModalNetworkError: 'Network error while verifying password.',
       resetBannerText: '💥 ACCOUNT PROGRESS COMPLETELY RESET!',
+      deleteAccountBtn: '🗑️ Delete Account',
+    },
+    deleteAccount: {
+      title: 'DELETE ACCOUNT',
+      stepLabel: 'Step',
+      ofLabel: 'of',
+      step1Headline: 'Are you sure you want to permanently delete your account?',
+      step1Warning: 'All trophies, coins, unlocked skins, pets, stats, and clan membership will be permanently destroyed!',
+      trophiesLabel: 'Trophies',
+      coinsLabel: 'Coins',
+      skinsLabel: 'Skins',
+      keepAccountBtn: '🛡️ Keep Account',
+      continueStep2Btn: 'Continue Deletion →',
+      step2Headline: 'Confirm Permanent Deletion',
+      step2Checkbox: 'I understand that my account and all progress will be erased with no way to recover them',
+      step2TimerLabel: 'Button unlocks in',
+      backBtn: '← Back',
+      continueStep3Btn: 'Proceed to Final Step →',
+      step3Headline: 'Final Confirmation',
+      step3InstructionPrefix: 'Type your exact account nickname to permanently delete it:',
+      step3InputPlaceholder: 'Enter exact nickname...',
+      finalDeleteBtn: '💥 DELETE ACCOUNT FOREVER',
+      deletingBtn: 'Deleting...',
+      errNetwork: 'Could not delete account due to a network error. Please try again.',
+      farewellTitle: 'Account Deleted',
+      farewellSubtitle: 'See you next time in FAT RUSH!',
     },
     questsLabels: {
       dailyTitle: 'Daily Quests',
@@ -2630,6 +2800,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       clansEmpty: 'No clans created yet.',
       loading: 'Loading world ranking...',
       refreshBtn: 'Refresh',
+      syncBtn: '🔄 Sync',
       bestWeightStat: 'Best Weight',
       bestTimeStat: 'Best Time',
       onlineWinsStat: 'Online Wins',
@@ -2681,32 +2852,43 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     casesModal: {
       button: 'CASES',
       title: 'CASES & REWARDS',
-      subtitle: 'Open free league-reward cases or buy with coins for skins, trails, and rare pets!',
+      subtitle: '3D reward cases from Leagues & Coins — higher shop price means rarer drop odds!',
       freeCountBadge: 'Free',
       openFreeBtn: 'OPEN FREE',
       buyAndOpenBtn: 'BUY & OPEN',
       freeLabel: 'FREE',
       openingLabel: 'OPENING CASE...',
       rewardTitle: 'REWARD UNLOCKED!',
-      duplicateNote: 'Already owned — bonus coins refunded!',
+      duplicateNote: 'Already owned — 45% price refund (capped at case price):',
       coinsRewardLabel: 'Coins',
       skinRewardLabel: 'New Skin',
       trailRewardLabel: 'New Trail',
       petRewardLabel: 'New Pet',
+      mapRewardLabel: 'New Arena',
+      oddsBtn: '🔍 Odds & Contents',
+      oddsTitle: 'DROP ODDS & CONTENTS',
+      oddsSubtitle: 'Exact drop percentages scale dynamically from each item’s shop price.',
+      duplicateRuleNote: 'Duplicates refund 45% of shop price (up to the case price).',
+      shopPriceLabel: 'Shop price',
+      categoryCoins: 'Coins',
+      categorySkins: 'Skins',
+      categoryPets: 'Pets',
+      categoryTrails: 'Trails',
+      categoryMaps: 'Arenas',
       notEnoughCoins: 'Not enough coins',
       close: 'Close',
       names: {
         burger_box: {
           name: 'Classic Burger Box',
-          desc: 'Drops coins, rare skins, and tasty arena trails.',
+          desc: 'Coins (3,000 – 15,000), affordable skins, basic pets, trails & arenas up to 60,000.',
         },
         neon_case: {
           name: 'Epic Neon Case',
-          desc: 'Boosted odds for Epic & Legendary skins, trails, and pets!',
+          desc: 'Coins (15,000 – 55,000), rare+ rewards & ultra-rare chance for Bob God!',
         },
         gold_safe: {
           name: 'Legendary Gold Safe',
-          desc: 'Massive coin payouts and top odds for Legendary skins & pets!',
+          desc: '40,000 – 140,000 coins, elite skins, rare pets, arenas & higher Bob God odds!',
         },
       },
     },
@@ -2747,6 +2929,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       indexProgressLabel: 'Skin Index',
       selfProfileBadge: 'Your Profile',
       loginRequiredHint: 'Sign in to gift coins, give respect, or message friends.',
+      accountManagementTitle: 'Account Management',
+      changePasswordBtn: '🔑 Change Password',
     },
     lobby: {
       onlinePlayersPrefix: 'Online now:',
@@ -2774,6 +2958,16 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       controlsCompact: 'WASD • SPACE • SHIFT • F',
       clickCharacterHint: 'Click fighter',
       leagueExclusiveBadge: 'Master League (2000+ 🏆)',
+      hintArrows: 'Arrows',
+      hintMove: 'Move',
+      hintJump: 'Jump',
+      hintDash: 'Dash / RMB',
+      hintPause: 'Pause',
+      mainPlayBtn: 'PLAY >>>',
+      modePickerTitle: 'SELECT MODE & MAP',
+      casualModeTitle: 'Casual Mode',
+      onlineModeTitle: 'Online 1v1–4v4',
+      changeMapBtn: 'Choose Map',
     },
     auth: {
       titleRegister: 'CREATE ACCOUNT',
@@ -2839,6 +3033,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       chatGiftBtn: '🎁 Gift',
       unreadLabel: 'unread',
       viewProfileBtn: 'Profile',
+      syncBtn: '🔄 Sync',
+      partyFull: 'Party full',
+      alreadyInParty: 'Already in party',
+      playerOffline: 'Player offline',
+      partySent: 'In party!',
     },
     emotesData: {
       wave: { name: 'Wave Hello', desc: 'Friendly hand wave and cheerful head tilt' },
@@ -3389,6 +3588,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     friendsBtn: 'Amigos',
     settings: 'Ajustes',
     language: 'Idioma',
+    languageModal: {
+      button: 'IDIOMAS',
+      title: 'Elegir Idioma',
+      subtitle: 'Traduce toda la interfaz del juego al instante',
+      close: 'Cerrar',
+    },
     controlHint: 'WASD / Flechas — Mover · Espacio — Saltar · Shift / Clic Der. — Impulso · F — Habilidad · Esc — Pausa',
     passiveLabel: 'PASIVA DEL LUCHADOR',
     passives: {
@@ -3415,8 +3620,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     },
     skinAbilities: {
       bob_god_flash: {
-        name: 'Destello Celestial',
-        desc: '¡Pilar de luz y rayo! +15 kg al instante, limpia veneno y lentitud, Lluvia Dorada de 6 burgers y pizzas (×1.25 peso, ×1.5 monedas), imán 7.5m e invulnerabilidad por 5s! (CD 65s)',
+        name: 'Ira Divina',
+        desc: '¡Pilar de luz y rayo! Otorga +15 kg, limpia veneno y lentitud, lanza 6 Burgers Doradas y Pizzas por toda la arena (×1.8 peso, ×1.5 monedas) y escudo dorado de invulnerabilidad por 5s! (CD 90s)',
       },
       bob_darklord_magnet: {
         name: 'Imán Oscuro',
@@ -3732,18 +3937,21 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       close: 'Cerrar',
       logoutBtn: 'Cerrar sesión',
       cloudAccountLabel: 'Cuenta en la nube',
+      changePasswordButton: '🔑 Cambiar contraseña',
       changePasswordTitle: 'CAMBIAR CONTRASEÑA',
       currentPasswordLabel: 'Contraseña actual',
       newPasswordLabel: 'Nueva contraseña',
-      confirmPasswordLabel: 'Confirmar nueva contraseña',
-      changePasswordBtn: 'Actualizar contraseña',
+      confirmPasswordLabel: 'Repetir nueva contraseña',
+      changePasswordBtn: 'Guardar contraseña',
       changePasswordSaving: 'Guardando...',
       changePasswordSuccess: '¡Contraseña cambiada con éxito!',
+      changePasswordSuccessBanner: '✅ ¡Contraseña cambiada con éxito!',
       changePasswordErrWrong: '¡Contraseña actual incorrecta!',
       changePasswordErrMismatch: 'Las nuevas contraseñas no coinciden.',
       changePasswordErrShort: 'La nueva contraseña debe tener al menos 4 caracteres.',
       changePasswordErrNotLoggedIn: 'Inicia sesión en una cuenta para cambiar la contraseña.',
       changePasswordErrOtherDevice: 'Solo puedes cambiar la contraseña desde el dispositivo de registro.',
+      changePasswordNetworkErr: 'Error de red al cambiar la contraseña.',
       controlsTitle: 'Controles / Teclas',
       resetKeybindings: 'Restaurar predeterminados',
       pressKeyPrompt: 'Pulsa una tecla...',
@@ -3778,6 +3986,32 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       resetModalWrongPassword: '¡Contraseña incorrecta!',
       resetModalNetworkError: 'Error de red al verificar la contraseña.',
       resetBannerText: '💥 ¡PROGRESO DE LA CUENTA REINICIADO POR COMPLETO!',
+      deleteAccountBtn: '🗑️ Eliminar cuenta',
+    },
+    deleteAccount: {
+      title: 'ELIMINAR CUENTA',
+      stepLabel: 'Paso',
+      ofLabel: 'de',
+      step1Headline: '¿Seguro que quieres eliminar tu cuenta para siempre?',
+      step1Warning: '¡Todos los trofeos, monedas, aspectos desbloqueados, mascotas, estadísticas y membresía de clan se destruirán permanentemente!',
+      trophiesLabel: 'Trofeos',
+      coinsLabel: 'Monedas',
+      skinsLabel: 'Aspectos',
+      keepAccountBtn: '🛡️ Conservar cuenta',
+      continueStep2Btn: 'Continuar eliminación →',
+      step2Headline: 'Confirma la eliminación permanente',
+      step2Checkbox: 'Entiendo que mi cuenta y todo mi progreso se borrarán sin posibilidad de recuperación',
+      step2TimerLabel: 'El botón se desbloqueará en',
+      backBtn: '← Atrás',
+      continueStep3Btn: 'Ir al paso final →',
+      step3Headline: 'Confirmación final',
+      step3InstructionPrefix: 'Escribe el apodo exacto de tu cuenta para eliminarla definitivamente:',
+      step3InputPlaceholder: 'Escribe el apodo exacto...',
+      finalDeleteBtn: '💥 ELIMINAR CUENTA PARA SIEMPRE',
+      deletingBtn: 'Eliminando...',
+      errNetwork: 'No se pudo eliminar la cuenta por un error de red. Inténtalo de nuevo.',
+      farewellTitle: 'Cuenta eliminada',
+      farewellSubtitle: '¡Hasta pronto en FAT RUSH!',
     },
     questsLabels: {
       dailyTitle: 'Misiones Diarias',
@@ -3916,6 +4150,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       clansEmpty: 'Aún no se han creado clanes.',
       loading: 'Cargando ranking...',
       refreshBtn: 'Actualizar',
+      syncBtn: '🔄 Sincronizar',
       bestWeightStat: 'Mejor Peso',
       bestTimeStat: 'Mejor Tiempo',
       onlineWinsStat: 'Victorias Online',
@@ -3967,32 +4202,43 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     casesModal: {
       button: 'CAJAS',
       title: 'CAJAS Y PREMIOS',
-      subtitle: '¡Abre cajas gratis de ligas o compra con monedas para ganar aspectos, estelas y mascotas!',
+      subtitle: 'Cajas 3D de Ligas y Monedas: ¡a mayor precio en tienda, menor probabilidad!',
       freeCountBadge: 'Gratis',
       openFreeBtn: 'ABRIR GRATIS',
       buyAndOpenBtn: 'COMPRAR Y ABRIR',
       freeLabel: 'GRATIS',
       openingLabel: 'ABRIENDO CAJA...',
       rewardTitle: '¡PREMIO DESBLOQUEADO!',
-      duplicateNote: '¡Ya lo tenías — monedas de reembolso entregadas!',
+      duplicateNote: 'Ya lo tenías — reembolso del 45% (máx. precio de caja):',
       coinsRewardLabel: 'Monedas',
       skinRewardLabel: 'Nuevo Aspecto',
       trailRewardLabel: 'Nueva Estela',
       petRewardLabel: 'Nueva Mascota',
+      mapRewardLabel: 'Nueva Arena',
+      oddsBtn: '🔍 Probabilidades y contenido',
+      oddsTitle: 'PROBABILIDADES Y CONTENIDO',
+      oddsSubtitle: 'Los porcentajes exactos dependen del precio de cada objeto en la tienda.',
+      duplicateRuleNote: 'Los duplicados devuelven el 45% del precio en tienda (sin superar el costo de la caja).',
+      shopPriceLabel: 'Precio tienda',
+      categoryCoins: 'Monedas',
+      categorySkins: 'Aspectos',
+      categoryPets: 'Mascotas',
+      categoryTrails: 'Estelas',
+      categoryMaps: 'Arenas',
       notEnoughCoins: 'Monedas insuficientes',
       close: 'Cerrar',
       names: {
         burger_box: {
           name: 'Caja Burger Clásica',
-          desc: 'Monedas, aspectos raros y estelas de arena.',
+          desc: 'Monedas (3.000 – 15.000), aspectos medios, mascotas básicas, estelas y arenas hasta 60.000.',
         },
         neon_case: {
           name: 'Caja Neón Épica',
-          desc: '¡Mayor probabilidad de aspectos, estelas y mascotas Épicas y Legendarias!',
+          desc: 'Monedas (15.000 – 55.000), premios raros+ y probabilidad ultra-rara de Bob Dios!',
         },
         gold_safe: {
           name: 'Caja Fuerte Dorada',
-          desc: '¡Máximas monedas y gran probabilidad de aspectos y mascotas Legendarias!',
+          desc: '40.000 – 140.000 monedas, aspectos élite, mascotas raras y mayor chance de Bob Dios!',
         },
       },
     },
@@ -4033,6 +4279,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       indexProgressLabel: 'Álbum de aspectos',
       selfProfileBadge: 'Tu perfil',
       loginRequiredHint: 'Inicia sesión en la nube para regalar monedas, dar respeto y chatear.',
+      accountManagementTitle: 'Gestión de cuenta',
+      changePasswordBtn: '🔑 Cambiar contraseña',
     },
     lobby: {
       onlinePlayersPrefix: 'En línea ahora:',
@@ -4060,6 +4308,16 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       controlsCompact: 'WASD • ESPACIO • SHIFT • F',
       clickCharacterHint: 'Clic en luchador',
       leagueExclusiveBadge: 'Liga Maestro (2000+ 🏆)',
+      hintArrows: 'Flechas',
+      hintMove: 'Mover',
+      hintJump: 'Saltar',
+      hintDash: 'Impulso / Clic Der.',
+      hintPause: 'Pausa',
+      mainPlayBtn: 'JUGAR >>>',
+      modePickerTitle: 'ELEGIR MODO Y MAPA',
+      casualModeTitle: 'Modo Normal',
+      onlineModeTitle: 'Online 1v1–4v4',
+      changeMapBtn: 'Elegir mapa',
     },
     auth: {
       titleRegister: 'CREAR CUENTA',
@@ -4125,6 +4383,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       chatGiftBtn: '🎁 Regalar',
       unreadLabel: 'nuevos',
       viewProfileBtn: 'Perfil',
+      syncBtn: '🔄 Sincronizar',
+      partyFull: 'Grupo lleno',
+      alreadyInParty: 'Ya en el grupo',
+      playerOffline: 'Jugador desconectado',
+      partySent: '¡En el grupo!',
     },
     emotesData: {
       wave: { name: 'Saludo', desc: 'Saludo amistoso moviendo la mano' },
@@ -4663,4 +4926,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       completeReturnBtn: 'Volver al menú',
     },
   },
+  uk: ukDict,
+  de: deDict,
+  pl: plDict,
+  fr: frDict,
+  pt: ptDict,
+  ja: jaDict,
+  ko: koDict,
 };

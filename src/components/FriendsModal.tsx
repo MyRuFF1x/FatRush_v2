@@ -107,11 +107,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     }
   }, [initialChatPeerNickname]);
 
-  const loadFriends = useCallback(async () => {
+  const loadFriends = useCallback(async (forceRefresh = false) => {
     if (!myLower) return;
     setLoadingFriends(true);
     try {
-      const list = await fetchFriendsList(myLower);
+      const list = await fetchFriendsList(myLower, { forceRefresh });
       setFriends(list);
     } finally {
       setLoadingFriends(false);
@@ -283,19 +283,17 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     const res = await onInviteToParty(friendNickname);
     if (res && !res.ok) {
       const msg =
-        save.language === 'ru'
-          ? res.reason === 'PARTY_FULL'
-            ? 'Группа заполнена'
-            : res.reason === 'ALREADY_IN_PARTY'
-              ? 'Уже в группе'
-              : 'Игрок не в сети'
-          : res.reason ?? 'Unavailable';
+        res.reason === 'PARTY_FULL'
+          ? dict.friends.partyFull
+          : res.reason === 'ALREADY_IN_PARTY'
+            ? dict.friends.alreadyInParty
+            : dict.friends.playerOffline;
       setPartyFeedback({ nick: friendNickname.toLowerCase(), ok: false, msg });
     } else {
       setPartyFeedback({
         nick: friendNickname.toLowerCase(),
         ok: true,
-        msg: save.language === 'ru' ? 'В группе!' : 'Sent!',
+        msg: dict.friends.partySent,
       });
     }
     window.setTimeout(() => setPartyFeedback(null), 2200);
@@ -360,11 +358,16 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             {!activeChatPeer && (
               <button
                 type="button"
-                aria-label="Refresh"
-                onClick={loadFriends}
-                className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                data-testid="friends-sync-btn"
+                onClick={() => {
+                  AudioEngine.playClick();
+                  void loadFriends(true);
+                }}
+                disabled={loadingFriends}
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-400 via-cyan-400 to-emerald-400 hover:from-sky-300 hover:to-emerald-300 text-slate-950 font-black text-xs shadow-lg shadow-sky-500/25 flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition"
               >
-                <RefreshCw className={`w-4 h-4 ${loadingFriends ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingFriends ? 'animate-spin' : ''}`} />
+                <span>{dict.friends.syncBtn}</span>
               </button>
             )}
             <button

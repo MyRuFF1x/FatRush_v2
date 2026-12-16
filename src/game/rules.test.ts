@@ -16,6 +16,7 @@ import {
   clampWeight,
   computeBellyBumpImpulse,
   computeBossSpawnInterval,
+  computeCaseDuplicateRefund,
   computeComboMultiplier,
   computeDebuffInterval,
   computeDifficultyFactor,
@@ -38,6 +39,7 @@ import {
   getEmoteDisplayKey,
   getFighterPassives,
   getFullIndexProgress,
+  getLootCaseOdds,
   getNextDay7CalendarPet,
   getNormalizedCalendarState,
   getPetGameplayBuffs,
@@ -46,6 +48,7 @@ import {
   getWeightTierKey,
   isOnlineFormatAllowed,
   isPassiveUnlockedInSave,
+  openLootCaseInSave,
   resolveVoteOutcome,
   rollAlienSlimeMultiplier,
   spinWheelInSave,
@@ -88,6 +91,7 @@ import {
   EMOTES,
   GAME_CONSTANTS,
   JUNK_FOODS,
+  LOOT_CASES,
   MAPS,
   MAP_ORDER,
   MATCH_DURATIONS,
@@ -1132,11 +1136,222 @@ test('Ranked mode persistence, translations, trophy rules, and casual-vs-ranked 
   await leaveFirestoreRoom(rankedRes.code!, rankedRes.playerId!);
 });
 
+test('Rebalanced Loot Cases (10k/45k/100k), price-weighted drop odds, map drops, and duplicate compensation', () => {
+  assert.equal(LOOT_CASES.burger_box.price, 10000);
+  assert.equal(LOOT_CASES.neon_case.price, 45000);
+  assert.equal(LOOT_CASES.gold_safe.price, 100000);
 
+  assert.deepEqual(LOOT_CASES.burger_box.coinDropRange, [3000, 15000]);
+  assert.deepEqual(LOOT_CASES.neon_case.coinDropRange, [15000, 55000]);
+  assert.deepEqual(LOOT_CASES.gold_safe.coinDropRange, [40000, 140000]);
 
+  for (const cid of ['burger_box', 'neon_case', 'gold_safe'] as const) {
+    const breakdown = getLootCaseOdds(cid);
+    const totalProb = breakdown.entries.reduce((sum, e) => sum + e.chance, 0);
+    assert.ok(Math.abs(totalProb - 1) < 1e-6, `${cid} total prob = ${totalProb}`);
 
+    // Exclusive/free items must never appear in cases
+    assert.equal(
+      breakdown.entries.some((e) => e.itemId === 'pet_disco_ball'),
+      false,
+      `${cid} must exclude pet_disco_ball`,
+    );
+    assert.equal(
+      breakdown.entries.some((e) => e.rewardType !== 'coins' && e.price <= 0),
+      false,
+      `${cid} must exclude free starter items`,
+    );
 
+    // Strictly monotonic inverse-price weighting within each category
+    for (const cat of ['skin', 'pet', 'trail', 'map'] as const) {
+      const items = breakdown.entries.filter((e) => e.rewardType === cat);
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          if (items[i].price < items[j].price) {
+            assert.ok(
+              items[i].chance > items[j].chance,
+              `${cid}/${cat}: cheaper ${items[i].itemId}(${items[i].price}) should have higher odds than ${items[j].itemId}(${items[j].price})`,
+            );
+          } else if (items[i].price > items[j].price) {
+            assert.ok(
+              items[i].chance < items[j].chance,
+              `${cid}/${cat}: pricier ${items[i].itemId}(${items[i].price}) should have lower odds than ${items[j].itemId}(${items[j].price})`,
+            );
+          }
+        }
+      }
+    }
+  }
 
+  // Burger Box caps items <= 60,000 and excludes legendary skins / yura_god
+  const burgerOdds = getLootCaseOdds('burger_box');
+  assert.equal(
+    burgerOdds.entries.some((e) => e.rewardType !== 'coins' && e.price > 60000),
+    false,
+  );
+  assert.equal(
+    burgerOdds.entries.some((e) => e.itemId === 'yura_god'),
+    false,
+  );
 
+  // Epic Neon Case (~0.15%–0.3%) & Gold Safe (~1.2%–1.8%) yura_god odds
+  const neonGod = getLootCaseOdds('neon_case').entries.find((e) => e.itemId === 'yura_god');
+  assert.ok(neonGod);
+  assert.ok(neonGod.chance >= 0.0015 && neonGod.chance <= 0.003);
 
+  const safeGod = getLootCaseOdds('gold_safe').entries.find((e) => e.itemId === 'yura_god');
+  assert.ok(safeGod);
+  assert.ok(safeGod.chance >= 0.012 && safeGod.chance <= 0.018);
+
+  // Duplicate compensation: 45% of item shop price capped at case price
+  assert.equal(computeCaseDuplicateRefund(1000, 10000), 450);
+  assert.equal(computeCaseDuplicateRefund(60000, 10000), 10000);
+  assert.equal(computeCaseDuplicateRefund(370000, 45000), 45000);
+  assert.equal(computeCaseDuplicateRefund(370000, 100000), 100000);
+
+  // Opening fails without coins or tickets, succeeds with ticket without spending coins
+  const brokeSave = { ...createDefaultSave('ru'), coins: 5000 };
+  assert.equal(openLootCaseInSave(brokeSave, 'burger_box').ok, false);
+
+  const ticketSave = {
+    ...brokeSave,
+    casesInventory: { burger_box: 1, neon_case: 0, gold_safe: 0 },
+  };
+  const freeOpen = openLootCaseInSave(ticketSave, 'burger_box');
+  assert.equal(freeOpen.ok, true);
+  assert.ok(freeOpen.outcome);
+  assert.equal(freeOpen.outcome.usedFreeBox, true);
+  assert.equal(freeOpen.outcome.save.casesInventory.burger_box, 0);
+  assert.ok(freeOpen.outcome.save.coins >= 5000);
+
+  // Deterministic coin + duplicate + map unlock checks via injected rng
+  const richSave = { ...createDefaultSave('ru'), coins: 200_000 };
+  const coinRoll = openLootCaseInSave(richSave, 'burger_box', () => 0.0);
+  assert.equal(coinRoll.ok, true);
+  assert.equal(coinRoll.outcome?.rewardType, 'coins');
+  assert.equal(coinRoll.outcome?.coinsAwarded, 3000);
+  assert.equal(coinRoll.outcome?.save.coins, 200_000 - 10_000 + 3000);
+
+  // Map entry should unlock cleanly and give 45% duplicate refund on 2nd hit
+  const mapEntry = burgerOdds.entries.find((e) => e.rewardType === 'map');
+  assert.ok(mapEntry && mapEntry.itemId);
+  let cdfStart = 0;
+  for (const e of burgerOdds.entries) {
+    if (e.rewardType === 'map' && e.itemId === mapEntry.itemId) break;
+    cdfStart += e.chance;
+  }
+  const mapMidRng = cdfStart + mapEntry.chance * 0.5;
+  const mapWin1 = openLootCaseInSave(richSave, 'burger_box', () => mapMidRng);
+  assert.equal(mapWin1.ok, true);
+  assert.equal(mapWin1.outcome?.rewardType, 'map');
+  assert.equal(mapWin1.outcome?.mapId, mapEntry.itemId);
+  assert.equal(mapWin1.outcome?.isDuplicate, false);
+  assert.ok(mapWin1.outcome?.save.unlockedMaps.includes(mapEntry.itemId as typeof MAP_ORDER[number]));
+
+  const mapDup = openLootCaseInSave(mapWin1.outcome!.save, 'burger_box', () => mapMidRng);
+  assert.equal(mapDup.ok, true);
+  assert.equal(mapDup.outcome?.rewardType, 'map');
+  assert.equal(mapDup.outcome?.isDuplicate, true);
+  assert.equal(
+    mapDup.outcome?.duplicateCoins,
+    computeCaseDuplicateRefund(mapEntry.price, LOOT_CASES.burger_box.price),
+  );
+
+  for (const lang of ['ru', 'en', 'es'] as const) {
+    assert.ok(TRANSLATIONS[lang].casesModal.oddsBtn);
+    assert.ok(TRANSLATIONS[lang].casesModal.mapRewardLabel);
+    assert.ok(TRANSLATIONS[lang].casesModal.categoryMaps);
+  }
+});
+
+test('Poison veggie combo caps at x2.5 multiplier and cleanses on 3 fast foods', () => {
+  assert.equal(GAME_CONSTANTS.CLEANSE_STREAK_TARGET, 3);
+  assert.equal(computeVeggieComboDamage(1, 4), 4);
+  assert.equal(computeVeggieComboDamage(2, 4), 6);
+  assert.equal(computeVeggieComboDamage(5, 4), 10);
+  assert.equal(computeVeggieComboDamage(9, 4), 10);
+  assert.equal(computeVeggieComboDamage(9, 10), 18);
+});
+
+test('all 10 supported languages provide complete translations matching ru structure', async () => {
+  const { SUPPORTED_LANGUAGES, readStoredLanguage, writeStoredLanguage, LANGUAGE_STORAGE_KEY } =
+    await import('./SaveSystem');
+  assert.deepEqual([...SUPPORTED_LANGUAGES], [
+    'uk',
+    'en',
+    'ru',
+    'es',
+    'de',
+    'pl',
+    'ja',
+    'fr',
+    'pt',
+    'ko',
+  ]);
+  assert.equal(LANGUAGE_STORAGE_KEY, 'fatrush_lang');
+
+  const collectLeafPaths = (obj: unknown, prefix = ''): string[] => {
+    if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+      return [prefix];
+    }
+    const paths: string[] = [];
+    for (const key of Object.keys(obj as Record<string, unknown>).sort()) {
+      paths.push(...collectLeafPaths((obj as Record<string, unknown>)[key], `${prefix}.${key}`));
+    }
+    return paths;
+  };
+
+  const basePaths = collectLeafPaths(TRANSLATIONS.ru);
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const dict = TRANSLATIONS[lang];
+    assert.ok(dict, `Missing TRANSLATIONS entry for ${lang}`);
+    assert.deepEqual(
+      collectLeafPaths(dict),
+      basePaths,
+      `Translation keys mismatch for language ${lang}`,
+    );
+    assert.ok(dict.settingsLabels.changePasswordButton.length > 0);
+    assert.ok(dict.settingsLabels.deleteAccountBtn.length > 0);
+    assert.ok(dict.deleteAccount.finalDeleteBtn.length > 0);
+    assert.ok(dict.languageModal.title.length > 0);
+    assert.ok(dict.lobby.mainPlayBtn.includes('>>>'), `Missing >>> in ${lang} mainPlayBtn`);
+    assert.ok(formatKeyCodeLabel('Space', lang).length > 0);
+  }
+
+  // Mock window.localStorage to test fatrush_lang persistence across account deletion
+  const store = new Map<string, string>();
+  const mockWindow = {
+    localStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+    sessionStorage: {
+      clear: () => {},
+    },
+  };
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window?: unknown }).window = mockWindow;
+  try {
+    writeStoredLanguage('ja');
+    assert.equal(readStoredLanguage(), 'ja');
+    const defSave = createDefaultSave();
+    assert.equal(defSave.language, 'ja');
+
+    const fb = await import('./FirebaseService');
+    fb.clearAllAccountStorage();
+    assert.equal(readStoredLanguage(), 'ja');
+    assert.equal(store.get('fatrush_lang'), 'ja');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
 

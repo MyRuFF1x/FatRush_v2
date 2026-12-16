@@ -20,11 +20,13 @@ import type { FirestorePlayerLiveState } from './FirestoreRooms';
 import { TRANSLATIONS } from './i18n';
 import {
   AmbientCueType,
+  animateClassicBombFx,
   buildAlienSlimePuddleMesh,
   buildArena,
   buildBossChestMesh,
   buildBossMesh,
   buildBurgerBombMesh,
+  disposeObjectTree,
   buildCaramelPuddleMesh,
   buildCastleGhostMesh,
   buildCyberPulseRingMesh,
@@ -263,6 +265,7 @@ export class GameEngine {
   private particles: ParticlePool;
 
   private frameId = 0;
+  private syncTimeoutId = 0;
   private lastTime = 0;
   private elapsedClock = 0;
   private disposed = false;
@@ -1061,16 +1064,7 @@ export class GameEngine {
   }
 
   private disposeObject3D(obj: THREE.Object3D) {
-    obj.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const mat = mesh.material;
-      if (Array.isArray(mat)) {
-        for (const m of mat) m?.dispose();
-      } else if (mat) {
-        mat.dispose();
-      }
-    });
+    disposeObjectTree(obj);
   }
 
   private clearActiveSkinAbilityVisuals() {
@@ -1263,15 +1257,16 @@ export class GameEngine {
         this.vy = Math.max(this.vy, 11.5);
         this.grounded = false;
 
-        // 3. Balanced Rain of 6 Golden Burgers (2) & Golden Pizzas (4) (x1.25 weight, x1.5 coins)
+        // 3. Balanced Rain of 6 Golden Burgers (2) & Golden Pizzas (4) (x1.8 weight, x1.5 coins) across entire arena
         const goldBurgerDef = JUNK_FOODS.find((f) => f.id === 'golden_burger') ?? JUNK_FOODS[0];
         const pizzaDef = JUNK_FOODS.find((f) => f.id === 'pizza') ?? JUNK_FOODS[1] ?? JUNK_FOODS[0];
         const godDropCount = 6;
         for (let i = 0; i < godDropCount; i++) {
           const isBurger = i === 0 || i === 3;
           const baseDef = isBurger ? goldBurgerDef : pizzaDef;
-          const angle = (i / godDropCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-          const rad = 1.6 + Math.random() * Math.max(2.2, this.currentPlatformRadius - 2.2);
+          const angle = Math.random() * Math.PI * 2;
+          const maxDropRad = Math.max(2.0, this.currentPlatformRadius - 1.2);
+          const rad = Math.sqrt(Math.random()) * maxDropRad;
           const gx = this.platformOffsetX + Math.cos(angle) * rad;
           const gz = this.platformOffsetZ + Math.sin(angle) * rad;
           const fallY = 7.5 + (i % 3) * 1.8 + Math.random() * 1.8;
@@ -1312,7 +1307,7 @@ export class GameEngine {
             collected: false,
             fallY,
             fallSpeed: 7.5 + Math.random() * 3.0,
-            weightMult: 1.25,
+            weightMult: 1.8,
             coinMult: 1.5,
             isBobGodDrop: true,
           });
@@ -1705,6 +1700,8 @@ export class GameEngine {
     if (this.arena) {
       this.scene.remove(this.arena.platformGroup);
       this.scene.remove(this.arena.surroundGroup);
+      disposeObjectTree(this.arena.platformGroup);
+      disposeObjectTree(this.arena.surroundGroup);
     }
     const map = MAPS[mapId];
     this.applyArenaAtmosphere(mapId);
@@ -1742,6 +1739,7 @@ export class GameEngine {
   private rebuildPlayer(skinId: string) {
     if (this.playerRig) {
       this.scene.remove(this.playerRig.root);
+      disposeObjectTree(this.playerRig.root);
     }
     const skin = SKINS.find((s) => s.id === skinId) || SKINS[0];
     this.playerRig = buildPlayerRig(skin);
@@ -1758,6 +1756,7 @@ export class GameEngine {
   private rebuildPlayerPet(petId: PetId | null) {
     if (this.playerPetRig) {
       this.scene.remove(this.playerPetRig.root);
+      disposeObjectTree(this.playerPetRig.root);
       this.playerPetRig = null;
     }
     if (!petId) return;
@@ -2114,18 +2113,39 @@ export class GameEngine {
   }
 
   private clearEntities() {
-    for (const j of this.junkItems) this.scene.remove(j.group);
-    for (const p of this.powerUpItems) this.scene.remove(p.group);
-    for (const c of this.coinItems) this.scene.remove(c.group);
-    for (const mc of this.megaColaItems) this.scene.remove(mc.group);
-    for (const bb of this.burgerBombs) this.scene.remove(bb.group);
-    for (const bc of this.bossChests) this.scene.remove(bc.group);
+    for (const j of this.junkItems) {
+      this.scene.remove(j.group);
+      disposeObjectTree(j.group);
+    }
+    for (const p of this.powerUpItems) {
+      this.scene.remove(p.group);
+      disposeObjectTree(p.group);
+    }
+    for (const c of this.coinItems) {
+      this.scene.remove(c.group);
+      disposeObjectTree(c.group);
+    }
+    for (const mc of this.megaColaItems) {
+      this.scene.remove(mc.group);
+      disposeObjectTree(mc.group);
+    }
+    for (const bb of this.burgerBombs) {
+      this.scene.remove(bb.group);
+      disposeObjectTree(bb.group);
+    }
+    for (const bc of this.bossChests) {
+      this.scene.remove(bc.group);
+      disposeObjectTree(bc.group);
+    }
     for (const pr of this.projectiles) {
       this.scene.remove(pr.group);
       this.scene.remove(pr.telegraphRing);
+      disposeObjectTree(pr.group);
+      disposeObjectTree(pr.telegraphRing);
     }
     if (this.activeBoss) {
       this.scene.remove(this.activeBoss.mesh);
+      disposeObjectTree(this.activeBoss.mesh);
       this.activeBoss = null;
     }
     this.clearShockwaves();
@@ -2206,7 +2226,7 @@ export class GameEngine {
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (!gl || !gl.fenceSync) {
-      this.frameId = window.setTimeout(cb, 80);
+      this.syncTimeoutId = window.setTimeout(cb, 80);
       return;
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -2218,13 +2238,13 @@ export class GameEngine {
       }
       const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
       if (status === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
+        this.syncTimeoutId = window.setTimeout(poll, 5);
       } else {
         if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
+        this.syncTimeoutId = window.setTimeout(cb, 80);
       }
     };
-    this.frameId = window.setTimeout(poll, 5);
+    this.syncTimeoutId = window.setTimeout(poll, 5);
   }
 
   private tick(now: number) {
@@ -3098,8 +3118,12 @@ export class GameEngine {
       this.spawnCoinItem();
     }
 
-    // Rare glowing Mega-Cola spawner in Endless mode (cleanses poison combo)
-    if (this.mode === 'endless') {
+    // Rare glowing Mega-Cola spawner (cleanses poison combo in all modes)
+    if (
+      this.state === 'online_playing' ||
+      this.mode === 'endless' ||
+      this.mode === 'special'
+    ) {
       this.megaColaSpawnTimer -= dt;
       if (this.megaColaSpawnTimer <= 0 && this.megaColaItems.length < 1) {
         this.megaColaSpawnTimer = GAME_CONSTANTS.MEGA_COLA_SPAWN_INTERVAL_SEC;
@@ -3237,21 +3261,16 @@ export class GameEngine {
     const passives = getEffectiveFighterPassives(this.characterId, passiveOn);
     const darkMagnetActive =
       this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'bob_darklord_magnet';
-    const bobGodActive = this.isBobGodInvuln();
     const magnetRadius = darkMagnetActive
       ? 38
-      : bobGodActive
-        ? 7.5
-        : this.powerUpTimers.magnet
-          ? 8.5
-          : passives.passiveMagnetRadius;
+      : this.powerUpTimers.magnet
+        ? 8.5
+        : passives.passiveMagnetRadius;
     const magnetPullSpeed = darkMagnetActive
       ? 16.5
-      : bobGodActive
-        ? 10.5
-        : this.powerUpTimers.magnet
-          ? 9.5
-          : 5.2;
+      : this.powerUpTimers.magnet
+        ? 9.5
+        : 5.2;
     const stats = computePlayerStats(this.weight, this.characterId, passiveOn);
     const pickupDist = 0.95 + (stats.bellyScale - 0.8) * 0.35;
 
@@ -3293,6 +3312,7 @@ export class GameEngine {
         ) {
           item.collected = true;
           this.scene.remove(item.group);
+          disposeObjectTree(item.group);
           this.junkItems.splice(i, 1);
           continue;
         }
@@ -3304,6 +3324,7 @@ export class GameEngine {
         item.collected = true;
         this.collectJunk(item);
         this.scene.remove(item.group);
+        disposeObjectTree(item.group);
         this.junkItems.splice(i, 1);
         continue;
       }
@@ -3311,6 +3332,7 @@ export class GameEngine {
       if (item.age > 14) {
         item.collected = true;
         this.scene.remove(item.group);
+        disposeObjectTree(item.group);
         this.junkItems.splice(i, 1);
       }
     }
@@ -3369,12 +3391,13 @@ export class GameEngine {
     if (item.def.id === 'burger' || isGolden) this.burgersEaten += 1;
     if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
 
-    // Endless progressive poison cleanse: 2 fast-foods reset chain multiplier, 3rd clears poison debuff
-    if (this.state === 'playing' && (this.mode === 'endless' || this.tutorialMode) && this.poisonChain > 0) {
+    // Progressive poison cleanse in all modes (Solo, 1v1–4v4, Ranked, Tutorial): 2 fast-foods reset chain multiplier, 3rd clears poison debuff
+    if (this.poisonChain > 0) {
       this.cleanseStreak += 1;
       if (this.cleanseStreak === 2 && this.poisonChain > 1) {
         this.poisonChain = 1;
         this.spawnPopup('CHAIN RESET!', '#38bdf8', item.x, 2.1, item.z);
+        if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
       } else if (this.cleanseStreak >= GAME_CONSTANTS.CLEANSE_STREAK_TARGET) {
         this.poisonChain = 0;
         this.cleanseStreak = 0;
@@ -3382,6 +3405,7 @@ export class GameEngine {
         AudioEngine.playColaCleanse();
         this.particles.emitBurst(this.px, this.py + 1.0, this.pz, 22, 0x22d3ee, 8, 1.15);
         this.spawnPopup('CLEANSED!', '#22d3ee', item.x, 2.2, item.z);
+        if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
         if (this.tutorialMode && this.tutorialStep === 3 && this.tutorialWatermelonsHit >= 2) {
           this.tutorialCleansed = true;
         }
@@ -3471,15 +3495,18 @@ export class GameEngine {
         AudioEngine.playColaCleanse();
         this.particles.emitBurst(item.x, 0.9, item.z, 24, 0x22d3ee, 8, 1.2);
         this.spawnPopup('MEGA COLA! CLEANSED', '#22d3ee', item.x, 2.0, item.z);
+        if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
         if (this.tutorialMode && this.tutorialStep === 3 && this.tutorialWatermelonsHit >= 2) {
           this.tutorialCleansed = true;
         }
         this.scene.remove(item.group);
+        disposeObjectTree(item.group);
         this.megaColaItems.splice(i, 1);
         continue;
       }
       if (item.age > 18) {
         this.scene.remove(item.group);
+        disposeObjectTree(item.group);
         this.megaColaItems.splice(i, 1);
       }
     }
@@ -3507,6 +3534,7 @@ export class GameEngine {
       b.age += dt;
       b.group.children[0].rotation.y += dt * 3.1;
       b.group.children[0].position.y = Math.sin(b.age * 5) * 0.12;
+      animateClassicBombFx(b.group.children[0], this.elapsedClock);
       const d = Math.hypot(b.x - this.px, b.z - this.pz);
       if (!this.carryingBomb && d < 1.4 && Math.abs(this.py) < 1.8) {
         this.carryingBomb = true;
@@ -3516,11 +3544,13 @@ export class GameEngine {
         this.spawnPopup('💣 BOMB!', '#fb923c', b.x, 1.9, b.z);
         if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
         this.scene.remove(b.group);
+        disposeObjectTree(b.group);
         this.burgerBombs.splice(i, 1);
         continue;
       }
       if (b.age > 18 || !this.activeBoss) {
         this.scene.remove(b.group);
+        disposeObjectTree(b.group);
         this.burgerBombs.splice(i, 1);
       }
     }
@@ -3564,11 +3594,13 @@ export class GameEngine {
         }
         if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
         this.scene.remove(c.group);
+        disposeObjectTree(c.group);
         this.bossChests.splice(i, 1);
         continue;
       }
       if (c.age > 24) {
         this.scene.remove(c.group);
+        disposeObjectTree(c.group);
         this.bossChests.splice(i, 1);
       }
     }
@@ -3589,11 +3621,13 @@ export class GameEngine {
         const label = TRANSLATIONS[this.lang].hud.powerups[p.type];
         this.spawnPopup(label, '#38bdf8', p.x, 1.8, p.z);
         this.scene.remove(p.group);
+        disposeObjectTree(p.group);
         this.powerUpItems.splice(i, 1);
         continue;
       }
       if (p.age > 15) {
         this.scene.remove(p.group);
+        disposeObjectTree(p.group);
         this.powerUpItems.splice(i, 1);
       }
     }
@@ -3601,17 +3635,12 @@ export class GameEngine {
 
   private updateCoinItems(dt: number) {
     const passives = getEffectiveFighterPassives(this.characterId, this.isPassiveUnlocked());
-    const bobGodActive = this.isBobGodInvuln();
-    const magnetRadius = bobGodActive
-      ? 7.5
-      : this.powerUpTimers.magnet
-        ? 8.5
-        : passives.passiveMagnetRadius;
-    const magnetPullSpeed = bobGodActive
-      ? 10.5
-      : this.powerUpTimers.magnet
-        ? 9.5
-        : 5.2;
+    const magnetRadius = this.powerUpTimers.magnet
+      ? 8.5
+      : passives.passiveMagnetRadius;
+    const magnetPullSpeed = this.powerUpTimers.magnet
+      ? 9.5
+      : 5.2;
 
     for (let i = this.coinItems.length - 1; i >= 0; i--) {
       const coin = this.coinItems[i];
@@ -3640,12 +3669,14 @@ export class GameEngine {
         this.particles.emitBurst(coin.x, 0.8, coin.z, 16, 0xfacc15, 7, 1);
         this.spawnPopup(`+${gained} 🪙`, '#facc15', coin.x, 1.75, coin.z);
         this.scene.remove(coin.group);
+        disposeObjectTree(coin.group);
         this.coinItems.splice(i, 1);
         continue;
       }
 
       if (coin.age > 14) {
         this.scene.remove(coin.group);
+        disposeObjectTree(coin.group);
         this.coinItems.splice(i, 1);
       }
     }
@@ -3693,6 +3724,8 @@ export class GameEngine {
         this.particles.emitBurst(pr.x, pr.y, pr.z, 12, 0xfb923c, 7, 0.9);
         this.scene.remove(pr.group);
         this.scene.remove(pr.telegraphRing);
+        disposeObjectTree(pr.group);
+        disposeObjectTree(pr.telegraphRing);
         this.projectiles.splice(i, 1);
         continue;
       }
@@ -3722,6 +3755,8 @@ export class GameEngine {
           this.particles.emitBurst(pr.x, pr.y, pr.z, 12, 0xfef08a, 7, 0.9);
           this.scene.remove(pr.group);
           this.scene.remove(pr.telegraphRing);
+          disposeObjectTree(pr.group);
+          disposeObjectTree(pr.telegraphRing);
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -3738,6 +3773,8 @@ export class GameEngine {
           this.handlePlayerHit(pr);
           this.scene.remove(pr.group);
           this.scene.remove(pr.telegraphRing);
+          disposeObjectTree(pr.group);
+          disposeObjectTree(pr.telegraphRing);
           this.projectiles.splice(i, 1);
           continue;
         }
@@ -3746,6 +3783,8 @@ export class GameEngine {
       if (pr.age >= pr.maxAge || Math.hypot(pr.x, pr.z) > 32) {
         this.scene.remove(pr.group);
         this.scene.remove(pr.telegraphRing);
+        disposeObjectTree(pr.group);
+        disposeObjectTree(pr.telegraphRing);
         this.projectiles.splice(i, 1);
       }
     }
@@ -3775,7 +3814,7 @@ export class GameEngine {
       this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'miro_titan_armor';
 
     let hitLoss = pr.def.weightLoss;
-    if (!isOnline && (this.mode === 'endless' || this.tutorialMode) && !titanActive) {
+    if (!titanActive) {
       this.poisonChain += 1;
       this.cleanseStreak = 0;
       hitLoss = computeVeggieComboDamage(this.poisonChain, pr.def.weightLoss);
@@ -3836,7 +3875,7 @@ export class GameEngine {
 
     const hits = TRANSLATIONS[this.lang].comicPopups.hit;
     const word = hits[Math.floor(Math.random() * hits.length)];
-    const comboPrefix = !isOnline && (this.mode === 'endless' || this.tutorialMode) && this.poisonChain >= 2 ? `x${this.poisonChain} ` : '';
+    const comboPrefix = !titanActive && this.poisonChain >= 2 ? `x${this.poisonChain} ` : '';
     this.spawnPopup(
       titanActive ? `🛡️ -${hitLoss}kg` : `${comboPrefix}${word} -${hitLoss}kg`,
       titanActive ? '#cbd5e1' : '#ef4444',
@@ -5071,7 +5110,11 @@ export class GameEngine {
     for (const [id, entry] of this.onlinePlayers.entries()) {
       if (!keepIds.has(id)) {
         this.scene.remove(entry.rig.root);
-        if (entry.petRig) this.scene.remove(entry.petRig.root);
+        disposeObjectTree(entry.rig.root);
+        if (entry.petRig) {
+          this.scene.remove(entry.petRig.root);
+          disposeObjectTree(entry.petRig.root);
+        }
         this.onlinePlayers.delete(id);
       }
     }
@@ -5085,7 +5128,11 @@ export class GameEngine {
       if (!entry || entry.skinId !== skin.id) {
         if (entry) {
           this.scene.remove(entry.rig.root);
-          if (entry.petRig) this.scene.remove(entry.petRig.root);
+          disposeObjectTree(entry.rig.root);
+          if (entry.petRig) {
+            this.scene.remove(entry.petRig.root);
+            disposeObjectTree(entry.petRig.root);
+          }
         }
         const rig = buildPlayerRig(skin);
         this.scene.add(rig.root);
@@ -5116,6 +5163,7 @@ export class GameEngine {
       } else if (entry.petId !== nextPetId) {
         if (entry.petRig) {
           this.scene.remove(entry.petRig.root);
+          disposeObjectTree(entry.petRig.root);
           entry.petRig = null;
         }
         entry.petId = nextPetId;
@@ -5471,6 +5519,7 @@ export class GameEngine {
     for (const [id, item] of this.onlineJunk.entries()) {
       if (!junkIds.has(id)) {
         this.scene.remove(item.group);
+        disposeObjectTree(item.group);
         this.onlineJunk.delete(id);
       }
     }
@@ -5494,6 +5543,7 @@ export class GameEngine {
     for (const [id, pu] of this.onlinePowerUps.entries()) {
       if (!puIds.has(id)) {
         this.scene.remove(pu.group);
+        disposeObjectTree(pu.group);
         this.onlinePowerUps.delete(id);
       }
     }
@@ -5513,6 +5563,7 @@ export class GameEngine {
     for (const [id, c] of this.onlineCoins.entries()) {
       if (!coinIds.has(id)) {
         this.scene.remove(c.group);
+        disposeObjectTree(c.group);
         this.onlineCoins.delete(id);
       }
     }
@@ -5532,6 +5583,7 @@ export class GameEngine {
     for (const [id, mc] of this.onlineMegaColas.entries()) {
       if (!colaIds.has(id)) {
         this.scene.remove(mc.group);
+        disposeObjectTree(mc.group);
         this.onlineMegaColas.delete(id);
       }
     }
@@ -5545,12 +5597,13 @@ export class GameEngine {
       }
     }
 
-    // Sync Burger Bombs
+    // Sync Boss Bombs
     const bombList: OnlineBurgerBombEntity[] = tick.burgerBombs ?? [];
     const bombIds = new Set(bombList.map((b) => b.id));
     for (const [id, b] of this.onlineBurgerBombs.entries()) {
       if (!bombIds.has(id)) {
         this.scene.remove(b.group);
+        disposeObjectTree(b.group);
         this.onlineBurgerBombs.delete(id);
       }
     }
@@ -5570,6 +5623,7 @@ export class GameEngine {
     for (const [id, c] of this.onlineBossChests.entries()) {
       if (!chestIds.has(id)) {
         this.scene.remove(c.group);
+        disposeObjectTree(c.group);
         this.onlineBossChests.delete(id);
       }
     }
@@ -5589,6 +5643,8 @@ export class GameEngine {
       if (!projIds.has(id)) {
         this.scene.remove(pr.group);
         this.scene.remove(pr.ring);
+        disposeObjectTree(pr.group);
+        disposeObjectTree(pr.ring);
         this.onlineProjectiles.delete(id);
       }
     }
@@ -5624,7 +5680,10 @@ export class GameEngine {
     // Sync Boss
     if (tick.boss) {
       if (!this.onlineBoss || this.onlineBoss.type !== tick.boss.type) {
-        if (this.onlineBoss) this.scene.remove(this.onlineBoss.mesh);
+        if (this.onlineBoss) {
+          this.scene.remove(this.onlineBoss.mesh);
+          disposeObjectTree(this.onlineBoss.mesh);
+        }
         const mesh = buildBossMesh(tick.boss.type);
         this.scene.add(mesh);
         this.onlineBoss = {
@@ -5646,6 +5705,7 @@ export class GameEngine {
       this.onlineBoss.mesh.lookAt(this.platformOffsetX, 1, this.platformOffsetZ);
     } else if (this.onlineBoss) {
       this.scene.remove(this.onlineBoss.mesh);
+      disposeObjectTree(this.onlineBoss.mesh);
       this.onlineBoss = null;
       this.callbacks.onBossTagUpdate?.(null);
     }
@@ -5984,15 +6044,35 @@ export class GameEngine {
   }
 
   private clearOnlineScene(clearPlayers: boolean) {
-    for (const j of this.onlineJunk.values()) this.scene.remove(j.group);
-    for (const pu of this.onlinePowerUps.values()) this.scene.remove(pu.group);
-    for (const c of this.onlineCoins.values()) this.scene.remove(c.group);
-    for (const mc of this.onlineMegaColas.values()) this.scene.remove(mc.group);
-    for (const bb of this.onlineBurgerBombs.values()) this.scene.remove(bb.group);
-    for (const bc of this.onlineBossChests.values()) this.scene.remove(bc.group);
+    for (const j of this.onlineJunk.values()) {
+      this.scene.remove(j.group);
+      disposeObjectTree(j.group);
+    }
+    for (const pu of this.onlinePowerUps.values()) {
+      this.scene.remove(pu.group);
+      disposeObjectTree(pu.group);
+    }
+    for (const c of this.onlineCoins.values()) {
+      this.scene.remove(c.group);
+      disposeObjectTree(c.group);
+    }
+    for (const mc of this.onlineMegaColas.values()) {
+      this.scene.remove(mc.group);
+      disposeObjectTree(mc.group);
+    }
+    for (const bb of this.onlineBurgerBombs.values()) {
+      this.scene.remove(bb.group);
+      disposeObjectTree(bb.group);
+    }
+    for (const bc of this.onlineBossChests.values()) {
+      this.scene.remove(bc.group);
+      disposeObjectTree(bc.group);
+    }
     for (const pr of this.onlineProjectiles.values()) {
       this.scene.remove(pr.group);
       this.scene.remove(pr.ring);
+      disposeObjectTree(pr.group);
+      disposeObjectTree(pr.ring);
     }
     this.onlineJunk.clear();
     this.onlinePowerUps.clear();
@@ -6013,13 +6093,18 @@ export class GameEngine {
     }
     if (this.onlineBoss) {
       this.scene.remove(this.onlineBoss.mesh);
+      disposeObjectTree(this.onlineBoss.mesh);
       this.onlineBoss = null;
     }
     this.callbacks.onBossTagUpdate?.(null);
     if (clearPlayers) {
       for (const entry of this.onlinePlayers.values()) {
         this.scene.remove(entry.rig.root);
-        if (entry.petRig) this.scene.remove(entry.petRig.root);
+        disposeObjectTree(entry.rig.root);
+        if (entry.petRig) {
+          this.scene.remove(entry.petRig.root);
+          disposeObjectTree(entry.petRig.root);
+        }
       }
       this.onlinePlayers.clear();
     }
@@ -6362,6 +6447,9 @@ export class GameEngine {
           this.vz = 0;
           this.vy = 0;
           this.carryingBomb = false;
+          this.poisonChain = 0;
+          this.cleanseStreak = 0;
+          selfEntry?.rig.setPoisonAuraVisible(false);
           selfEntry?.rig.setCarryBombVisible(false);
           this.particles.emitBurst(this.px, Math.max(0.5, this.py + 0.5), this.pz, 20, 0xef4444, 8, 1.1);
           if (allowRespawn) {
@@ -6373,7 +6461,7 @@ export class GameEngine {
           }
           // Sync death immediately to Firestore so host/opponents see elimination without delay
           if (selfEntry) {
-            selfEntry.data = { ...selfEntry.data, alive: false };
+            selfEntry.data = { ...selfEntry.data, alive: false, poisonChain: 0, cleanseStreak: 0 };
           }
           this.onlineSyncAccum = 0;
           this.onlineLastSyncDirty = false;
@@ -6398,11 +6486,24 @@ export class GameEngine {
           this.vy = 0;
           this.vz = 0;
           this.weight = GAME_CONSTANTS.START_WEIGHT;
+          this.poisonChain = 0;
+          this.cleanseStreak = 0;
           this.invulnTimer = 1.6;
+          selfEntry?.rig.setPoisonAuraVisible(false);
           selfEntry?.rig.applyWeight(this.weight);
           this.particles.emitBurst(this.px, 1.0, this.pz, 14, 0xfacc15, 6, 0.9);
           this.onlineLastSyncDirty = true;
         }
+      }
+    }
+
+    // Animate any remote/synced arena bombs
+    for (const b of this.onlineBurgerBombs.values()) {
+      b.age += dt;
+      if (b.group.children[0]) {
+        b.group.children[0].rotation.y += dt * 3.1;
+        b.group.children[0].position.y = Math.sin(b.age * 5) * 0.12;
+        animateClassicBombFx(b.group.children[0], this.elapsedClock);
       }
     }
 
@@ -6431,6 +6532,8 @@ export class GameEngine {
         score: this.score,
         alive: this.onlineSelfAlive,
         carryingBomb: this.carryingBomb,
+        poisonChain: this.poisonChain,
+        cleanseStreak: this.cleanseStreak,
         passiveShieldActive: this.sahurnyaShieldActive,
         activePowerUps: { ...this.powerUpTimers },
       };
@@ -6696,29 +6799,44 @@ export class GameEngine {
   private clearMapEventHazards() {
     if (this.mapEventPan) {
       this.scene.remove(this.mapEventPan.warningMesh);
-      if (this.mapEventPan.panMesh) this.scene.remove(this.mapEventPan.panMesh);
+      disposeObjectTree(this.mapEventPan.warningMesh);
+      if (this.mapEventPan.panMesh) {
+        this.scene.remove(this.mapEventPan.panMesh);
+        disposeObjectTree(this.mapEventPan.panMesh);
+      }
       this.mapEventPan = null;
     }
     for (const g of this.mapEventGeysers) {
       this.scene.remove(g.warningMesh);
-      if (g.pillarMesh) this.scene.remove(g.pillarMesh);
+      disposeObjectTree(g.warningMesh);
+      if (g.pillarMesh) {
+        this.scene.remove(g.pillarMesh);
+        disposeObjectTree(g.pillarMesh);
+      }
     }
     this.mapEventGeysers = [];
     if (this.mapEventWave) {
       this.scene.remove(this.mapEventWave.warningMesh);
-      if (this.mapEventWave.waveMesh) this.scene.remove(this.mapEventWave.waveMesh);
+      disposeObjectTree(this.mapEventWave.warningMesh);
+      if (this.mapEventWave.waveMesh) {
+        this.scene.remove(this.mapEventWave.waveMesh);
+        disposeObjectTree(this.mapEventWave.waveMesh);
+      }
       this.mapEventWave = null;
     }
     for (const l of this.mapEventLasers) {
       this.scene.remove(l.mesh);
+      disposeObjectTree(l.mesh);
     }
     this.mapEventLasers = [];
     for (const gh of this.mapEventGhosts) {
       this.scene.remove(gh.mesh);
+      disposeObjectTree(gh.mesh);
     }
     this.mapEventGhosts = [];
     for (const pd of this.mapEventPuddles) {
       this.scene.remove(pd.mesh);
+      disposeObjectTree(pd.mesh);
     }
     this.mapEventPuddles = [];
     for (const ws of this.mapEventWindStreaks) {
@@ -7377,15 +7495,35 @@ export class GameEngine {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
+    clearTimeout(this.syncTimeoutId);
     this.resizeObserver.disconnect();
     this.cleanupListeners();
     this.clearEntities();
     this.clearOnlineScene(true);
+    if (this.playerRig) {
+      this.scene.remove(this.playerRig.root);
+      disposeObjectTree(this.playerRig.root);
+      this.playerRig = null;
+    }
     if (this.playerPetRig) {
       this.scene.remove(this.playerPetRig.root);
+      disposeObjectTree(this.playerPetRig.root);
       this.playerPetRig = null;
     }
+    if (this.arena) {
+      this.scene.remove(this.arena.platformGroup);
+      this.scene.remove(this.arena.surroundGroup);
+      disposeObjectTree(this.arena.platformGroup);
+      disposeObjectTree(this.arena.surroundGroup);
+      this.arena = null;
+    }
+    if (this.podiumGroup) {
+      this.scene.remove(this.podiumGroup);
+      disposeObjectTree(this.podiumGroup);
+      this.podiumGroup = null;
+    }
+    this.scene.environment?.dispose();
+    this.scene.environment = null;
     this.particles.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

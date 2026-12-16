@@ -8,6 +8,7 @@ import {
 } from '../game/FirebaseService';
 import { TRANSLATIONS } from '../game/i18n';
 import { CloudUserProfile, Language, SaveData } from '../game/types';
+import { LanguageFlagIcon, LanguageModal } from './LanguageSelector';
 
 interface AuthModalProps {
   save: SaveData;
@@ -31,6 +32,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [knownLockedNick, setKnownLockedNick] = useState<string | null>(initialLocalLock);
+  const [langModalOpen, setLangModalOpen] = useState(false);
 
   useEffect(() => {
     const currentLock = readLocalDeviceLock()?.nickname ?? lockedNickname ?? null;
@@ -40,7 +42,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [lockedNickname]);
 
-  const mapErrorToText = (code?: AuthErrorCode, lockNick?: string): string => {
+  const mapErrorToText = (
+    code?: AuthErrorCode,
+    lockNick?: string,
+    errorMessage?: string,
+  ): string => {
     switch (code) {
       case 'DEVICE_LOCKED':
         return `${dict.auth.deviceLockedPrefix} ${lockNick || knownLockedNick || ''}`.trim();
@@ -55,7 +61,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       case 'INVALID_CREDENTIALS':
         return dict.auth.errInvalidCredentials;
       default:
-        return dict.auth.errNetwork;
+        return errorMessage ? `${dict.auth.errNetwork} (${errorMessage})` : dict.auth.errNetwork;
     }
   };
 
@@ -86,10 +92,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (res.error === 'DEVICE_LOCKED' && res.lockedNickname) {
         setKnownLockedNick(res.lockedNickname);
       }
-      setErrorMsg(mapErrorToText(res.error, res.lockedNickname));
+      setErrorMsg(mapErrorToText(res.error, res.lockedNickname, res.errorMessage));
     } catch (err) {
       console.error('Auth request error:', err);
-      setErrorMsg(dict.auth.errNetwork);
+      const msg = err instanceof Error ? err.message : '';
+      setErrorMsg(msg && msg !== 'AUTH_TIMEOUT' ? `${dict.auth.errNetwork} (${msg})` : dict.auth.errNetwork);
     } finally {
       if (timeoutId !== undefined) {
         window.clearTimeout(timeoutId);
@@ -108,23 +115,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <Cloud className="w-6 h-6 text-sky-400 shrink-0" />
               <span>{mode === 'register' ? dict.auth.titleRegister : dict.auth.titleLogin}</span>
             </div>
-            <div className="flex items-center bg-slate-900 border border-slate-700 rounded-xl p-0.5 gap-0.5">
-              <Globe className="w-3.5 h-3.5 text-sky-400 ml-1" />
-              {(['ru', 'en', 'es'] as Language[]).map((lng) => (
-                <button
-                  key={lng}
-                  type="button"
-                  onClick={() => onChangeLang(lng)}
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
-                    save.language === lng
-                      ? 'bg-sky-400 text-slate-950'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {lng}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              id="auth-language-btn"
+              data-testid="auth-language-btn"
+              onClick={() => setLangModalOpen(true)}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-amber-400 text-white text-xs font-black uppercase cursor-pointer transition shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <LanguageFlagIcon
+                lang={save.language}
+                className="w-5 h-3.5 rounded-[3px] shadow-sm shrink-0"
+              />
+              <span>{dict.languageModal.button}</span>
+            </button>
           </div>
 
           <p className="text-xs text-slate-300 font-medium leading-relaxed">
@@ -243,6 +247,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </form>
       </div>
+
+      {langModalOpen && (
+        <LanguageModal
+          currentLang={save.language}
+          onSelect={onChangeLang}
+          onClose={() => setLangModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

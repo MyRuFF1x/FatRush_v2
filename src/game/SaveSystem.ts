@@ -44,6 +44,43 @@ import {
 } from './types';
 
 const STORAGE_KEY = 'fat_rush_save_v1';
+export const LANGUAGE_STORAGE_KEY = 'fatrush_lang';
+export const SUPPORTED_LANGUAGES: readonly Language[] = [
+  'uk',
+  'en',
+  'ru',
+  'es',
+  'de',
+  'pl',
+  'ja',
+  'fr',
+  'pt',
+  'ko',
+];
+
+export function isSupportedLanguage(value: unknown): value is Language {
+  return typeof value === 'string' && SUPPORTED_LANGUAGES.includes(value as Language);
+}
+
+export function readStoredLanguage(): Language {
+  if (typeof window === 'undefined') return 'ru';
+  try {
+    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (isSupportedLanguage(raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'ru';
+}
+
+export function writeStoredLanguage(lang: Language): void {
+  if (typeof window === 'undefined' || !isSupportedLanguage(lang)) return;
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -89,8 +126,9 @@ export function normalizePetId(raw: unknown): PetId | null {
   return LEGACY_PET_MAP[raw] ?? null;
 }
 
-export function createDefaultSave(lang: Language = 'ru'): SaveData {
+export function createDefaultSave(lang?: Language): SaveData {
   const date = todayKey();
+  const resolvedLang = isSupportedLanguage(lang) ? lang : readStoredLanguage();
   return {
     nickname: '',
     coins: 120,
@@ -133,7 +171,7 @@ export function createDefaultSave(lang: Language = 'ru'): SaveData {
     selectedMode: 'endless',
     rankedFormat: '1v1',
     winStreak: 0,
-    language: lang,
+    language: resolvedLang,
     audio: {
       musicVolume: 0.45,
       sfxVolume: 0.75,
@@ -299,7 +337,10 @@ export function mergeSaveData(
     claimedWeeklyPets?: unknown[];
   },
 ): SaveData {
-  const base = createDefaultSave(parsed.language || 'ru');
+  const resolvedLang = isSupportedLanguage(parsed.language)
+    ? parsed.language
+    : readStoredLanguage();
+  const base = createDefaultSave(resolvedLang);
   const rawLeaderboard = Array.isArray(parsed.leaderboard) ? parsed.leaderboard.slice(0, 15) : [];
   const migratedLeaderboard: LeaderboardEntry[] = rawLeaderboard.map((entry) => ({
     ...entry,
@@ -337,6 +378,7 @@ export function mergeSaveData(
   let merged: SaveData = {
     ...base,
     ...parsed,
+    language: resolvedLang,
     selectedMode: normalizeMode(parsed.selectedMode),
     rankedFormat: parsed.rankedFormat === '2v2' ? '2v2' : '1v1',
     selectedSkins: needsSkinResetV2
@@ -526,6 +568,7 @@ export class SaveSystem {
   static save(data: SaveData): void {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      writeStoredLanguage(data.language);
     } catch {
       // Ignore storage quota errors cleanly
     }

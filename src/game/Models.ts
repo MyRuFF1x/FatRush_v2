@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { computePlayerStats } from './rules';
 import type {
   BossType,
+  CaseId,
   CosmeticId,
   DefeatAnimId,
   EmoteAnimId,
@@ -15,6 +16,33 @@ import type {
   SkinDef,
   VictoryAnimId,
 } from './types';
+
+export function disposeObjectTree(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      for (const m of mat) {
+        disposeSingleMaterial(m);
+      }
+    } else if (mat) {
+      disposeSingleMaterial(mat);
+    }
+  });
+}
+
+function disposeSingleMaterial(m: THREE.Material): void {
+  const std = m as THREE.MeshStandardMaterial;
+  std.map?.dispose?.();
+  std.emissiveMap?.dispose?.();
+  std.roughnessMap?.dispose?.();
+  std.metalnessMap?.dispose?.();
+  std.normalMap?.dispose?.();
+  m.dispose();
+}
 
 export type EndShowcaseAnimId = VictoryAnimId | DefeatAnimId | 'crying_floor';
 export type FacialExpression =
@@ -1650,30 +1678,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   poisonAuraMesh.visible = false;
   root.add(poisonAuraMesh);
 
-  // Carried fiery burger bomb overhead/front indicator for Boss Counterattack
-  const carryBombMesh = new THREE.Group();
-  const cbBunMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0xea580c,
-    emissiveIntensity: 0.85,
-    roughness: 0.3,
-  });
-  const cbCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xef4444,
-    emissiveIntensity: 1.35,
-    roughness: 0.15,
-  });
-  const cbBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.12, 12), cbBunMat);
-  const cbPatty = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 12), cbCoreMat);
-  cbPatty.position.y = 0.11;
-  const cbTop = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), cbBunMat);
-  cbTop.position.y = 0.16;
-  const cbFuse = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 6), cbCoreMat);
-  cbFuse.position.set(0.06, 0.44, 0);
-  cbFuse.rotation.z = -0.35;
-  carryBombMesh.add(cbBottom, cbPatty, cbTop, cbFuse);
-  carryBombMesh.position.set(0, 2.35, 0.28);
+  // Carried classic metallic sphere bomb overhead/front indicator for Boss Counterattack
+  const carryBombMesh = buildClassicSphereBombCore(0.68);
+  carryBombMesh.position.set(0, 2.4, 0.28);
   carryBombMesh.visible = false;
   root.add(carryBombMesh);
 
@@ -2070,7 +2077,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     }
     if (carryBombMesh.visible) {
       carryBombMesh.rotation.y += dt * 4.2;
-      carryBombMesh.position.y = 2.35 + Math.sin(time * 9) * 0.08;
+      carryBombMesh.position.y = 2.4 + Math.sin(time * 9) * 0.08;
+      animateClassicBombFx(carryBombMesh, time);
     }
     if (kiwiHairBackPivot) {
       kiwiHairBackPivot.rotation.x = Math.max(-0.35, -head.rotation.x * 0.45);
@@ -6440,39 +6448,117 @@ export function buildMegaColaMesh(): THREE.Group {
   return g;
 }
 
-export function buildBurgerBombMesh(): THREE.Group {
+export function buildClassicSphereBombCore(scale = 1): THREE.Group {
   const g = new THREE.Group();
-  const bunMat = new THREE.MeshStandardMaterial({
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5563,
+    metalness: 0.68,
+    roughness: 0.32,
+  });
+  const darkCollarMat = new THREE.MeshStandardMaterial({
+    color: 0x374151,
+    metalness: 0.72,
+    roughness: 0.34,
+  });
+  const ropeMat = new THREE.MeshStandardMaterial({
+    color: 0xd6b37c,
+    roughness: 0.85,
+    metalness: 0.05,
+  });
+  const sparkOuterMat = new THREE.MeshBasicMaterial({
     color: 0xf97316,
-    emissive: 0xea580c,
-    emissiveIntensity: 0.8,
-    roughness: 0.35,
+    transparent: true,
+    opacity: 0.95,
   });
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xef4444,
-    emissiveIntensity: 1.4,
-    roughness: 0.15,
+  const sparkCoreMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
   });
-  const bottom = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.16, 16), bunMat);
-  bottom.position.y = 0.42;
-  const patty = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.15, 16), coreMat);
-  patty.position.y = 0.57;
-  const top = new THREE.Mesh(
-    new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-    bunMat,
-  );
-  top.position.y = 0.64;
-  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.24, 8), coreMat);
-  fuse.position.set(0.08, 1.05, 0);
-  fuse.rotation.z = -0.35;
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xff1e1e,
+    emissiveIntensity: 1.5,
+    roughness: 0.2,
+  });
+
+  // Main metallic cartoon bomb sphere
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.42, 22, 18), steelMat);
+  sphere.position.y = 0.44;
+  sphere.castShadow = true;
+
+  // Cylindrical top neck collar
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.175, 0.14, 16), darkCollarMat);
+  collar.position.y = 0.85;
+  collar.castShadow = true;
+
+  // Top collar metallic lip rim
+  const collarLip = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.024, 8, 18), steelMat);
+  collarLip.rotation.x = Math.PI / 2;
+  collarLip.position.y = 0.91;
+
+  // Curved rope fuse emerging from the collar
+  const fuseCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.9, 0),
+    new THREE.Vector3(0.05, 1.07, 0.02),
+    new THREE.Vector3(0.17, 1.18, 0.05),
+    new THREE.Vector3(0.28, 1.13, 0.06),
+  ]);
+  const fuseRope = new THREE.Mesh(new THREE.TubeGeometry(fuseCurve, 14, 0.032, 8, false), ropeMat);
+
+  // Burning orange-yellow spark cluster at fuse tip
+  const sparkGroup = new THREE.Group();
+  sparkGroup.position.set(0.28, 1.13, 0.06);
+  const sparkOuter = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), sparkOuterMat);
+  const sparkInner = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), sparkCoreMat);
+  const sparkCross = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), sparkCoreMat);
+  sparkCross.rotation.set(0.5, 0.7, 0.4);
+  sparkGroup.add(sparkOuter, sparkInner, sparkCross);
+
+  // Pulsing red warning indicator dome on bomb front
+  const warningLamp = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), lampMat);
+  warningLamp.position.set(0, 0.5, 0.39);
+  const lampBezel = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 8, 16), darkCollarMat);
+  lampBezel.position.set(0, 0.5, 0.39);
+
+  g.add(sphere, collar, collarLip, fuseRope, sparkGroup, warningLamp, lampBezel);
+  g.scale.setScalar(scale);
+  g.userData.spark = sparkGroup;
+  g.userData.warningLamp = warningLamp;
+  g.userData.lampMat = lampMat;
+  return g;
+}
+
+export function animateClassicBombFx(bombGroup: THREE.Object3D, time: number): void {
+  const spark = bombGroup.userData.spark as THREE.Object3D | undefined;
+  if (spark) {
+    const flicker = 0.85 + Math.sin(time * 28) * 0.25 + Math.cos(time * 43) * 0.15;
+    spark.scale.setScalar(Math.max(0.65, flicker));
+    spark.rotation.y = time * 9.5;
+    spark.rotation.z = time * 6.5;
+  }
+  const lampMat = bombGroup.userData.lampMat as THREE.MeshStandardMaterial | undefined;
+  const pulse = 0.5 + 0.5 * Math.sin(time * 11);
+  if (lampMat) {
+    lampMat.emissiveIntensity = 0.65 + pulse * 1.9;
+  }
+  const dangerRing = bombGroup.userData.pulseRing as THREE.Mesh | undefined;
+  if (dangerRing) {
+    const ringScale = 0.92 + pulse * 0.18;
+    dangerRing.scale.set(ringScale, ringScale, 1);
+    const rMat = dangerRing.material as THREE.MeshBasicMaterial;
+    if (rMat) rMat.opacity = 0.45 + pulse * 0.48;
+  }
+}
+
+export function buildBurgerBombMesh(): THREE.Group {
+  const g = buildClassicSphereBombCore(1.0);
   const dangerRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.58, 0.05, 8, 24),
-    new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.82 }),
+    new THREE.TorusGeometry(0.62, 0.055, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.85 }),
   );
   dangerRing.rotation.x = Math.PI / 2;
-  dangerRing.position.y = 0.5;
-  g.add(bottom, patty, top, fuse, dangerRing);
+  dangerRing.position.y = 0.08;
+  g.add(dangerRing);
+  g.userData.pulseRing = dangerRing;
   return g;
 }
 
@@ -6636,3 +6722,245 @@ export function buildGoldenPillarBoltFx(): {
   group.add(pillar, bolt, ring);
   return { group, pillarMat, boltMat, ringMat, ring };
 }
+
+export function buildLootCaseMesh(caseId: CaseId): THREE.Group {
+  const root = new THREE.Group();
+  const lidPivot = new THREE.Group();
+
+  if (caseId === 'burger_box') {
+    const redMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      roughness: 0.32,
+      metalness: 0.15,
+    });
+    const yellowMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.18,
+      roughness: 0.24,
+      metalness: 0.35,
+    });
+    const creamMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      roughness: 0.4,
+    });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.92, 1.18), redMat);
+    body.position.y = 0.46;
+
+    // Vertical & horizontal yellow gift ribbons
+    const ribbonFront = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.94, 1.22), yellowMat);
+    ribbonFront.position.y = 0.46;
+    const ribbonSide = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.94, 0.26), yellowMat);
+    ribbonSide.position.y = 0.46;
+
+    // Corner yellow bumpers
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.96, 0.11), yellowMat);
+        post.position.set(sx * 0.69, 0.48, sz * 0.57);
+        root.add(post);
+      }
+    }
+
+    // Burger medallion clasp on front
+    const claspRing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 20), yellowMat);
+    claspRing.rotation.x = Math.PI / 2;
+    claspRing.position.set(0, 0.52, 0.62);
+    const claspBun = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6), creamMat);
+    claspBun.rotation.x = Math.PI / 2;
+    claspBun.position.set(0, 0.52, 0.65);
+
+    // Hinged lid at back edge
+    lidPivot.position.set(0, 0.92, -0.58);
+    const lidBox = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.28, 1.28), yellowMat);
+    lidBox.position.set(0, 0.14, 0.58);
+    const lidStripe = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.1, 1.3), redMat);
+    lidStripe.position.set(0, 0.16, 0.58);
+    const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.065, 10, 18), redMat);
+    bowL.position.set(-0.18, 0.36, 0.58);
+    bowL.rotation.set(0.3, 0.4, 0.45);
+    const bowR = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.065, 10, 18), redMat);
+    bowR.position.set(0.18, 0.36, 0.58);
+    bowR.rotation.set(0.3, -0.4, -0.45);
+    const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), yellowMat);
+    bowKnot.position.set(0, 0.34, 0.58);
+
+    lidPivot.add(lidBox, lidStripe, bowL, bowR, bowKnot);
+    root.add(body, ribbonFront, ribbonSide, claspRing, claspBun, lidPivot);
+  } else if (caseId === 'neon_case') {
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x1e1b4b,
+      metalness: 0.72,
+      roughness: 0.22,
+    });
+    const violetArmorMat = new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      metalness: 0.55,
+      roughness: 0.25,
+    });
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.25,
+      roughness: 0.15,
+      metalness: 0.3,
+    });
+    const magentaGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xf472b6,
+      emissive: 0xd946ef,
+      emissiveIntensity: 1.15,
+      roughness: 0.15,
+      metalness: 0.3,
+    });
+
+    const baseHull = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.88, 1.14), hullMat);
+    baseHull.position.y = 0.46;
+
+    // Beveled purple side plates
+    for (const sx of [-1, 1]) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 1.02), violetArmorMat);
+      plate.position.set(sx * 0.78, 0.46, 0);
+      const neonBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.56, 0.82), cyanGlowMat);
+      neonBar.position.set(sx * 0.85, 0.46, 0);
+      root.add(plate, neonBar);
+    }
+
+    // Glowing bottom neon rail & front energy strips
+    const lowerRail = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.11, 1.22), cyanGlowMat);
+    lowerRail.position.y = 0.08;
+    const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.06), cyanGlowMat);
+    stripL.position.set(-0.52, 0.48, 0.58);
+    const stripR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.06), cyanGlowMat);
+    stripR.position.set(0.52, 0.48, 0.58);
+
+    // Center diamond cyber lock
+    const lockDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), magentaGlowMat);
+    lockDiamond.scale.set(1, 1.1, 0.45);
+    lockDiamond.position.set(0, 0.52, 0.6);
+
+    // Top sci-fi canopy lid
+    lidPivot.position.set(0, 0.9, -0.56);
+    const lidMain = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.28, 1.18), violetArmorMat);
+    lidMain.position.set(0, 0.14, 0.56);
+    const lidCrest = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 0.84), hullMat);
+    lidCrest.position.set(0, 0.32, 0.56);
+    const topNeon1 = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.1), cyanGlowMat);
+    topNeon1.position.set(0, 0.39, 0.34);
+    const topNeon2 = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.06, 0.1), magentaGlowMat);
+    topNeon2.position.set(0, 0.39, 0.78);
+
+    lidPivot.add(lidMain, lidCrest, topNeon1, topNeon2);
+    root.add(baseHull, lowerRail, stripL, stripR, lockDiamond, lidPivot);
+  } else {
+    // Legendary Gold Safe with helm wheel & crown
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.22,
+      metalness: 0.88,
+      roughness: 0.16,
+    });
+    const brightGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.35,
+      metalness: 0.92,
+      roughness: 0.12,
+    });
+    const bronzeMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      metalness: 0.78,
+      roughness: 0.28,
+    });
+    const rubyMat = new THREE.MeshStandardMaterial({
+      color: 0xf43f5e,
+      emissive: 0xe11d48,
+      emissiveIntensity: 1.1,
+      roughness: 0.12,
+      metalness: 0.25,
+    });
+    const diamondMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.05,
+      roughness: 0.1,
+    });
+
+    const vaultBody = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.18, 1.24), goldMat);
+    vaultBody.position.y = 0.65;
+
+    // Corner armored feet & pillars
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.14, 12), bronzeMat);
+        foot.position.set(sx * 0.6, 0.07, sz * 0.5);
+        const cornerBand = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.22, 0.16), brightGoldMat);
+        cornerBand.position.set(sx * 0.68, 0.65, sz * 0.58);
+        root.add(foot, cornerBand);
+      }
+    }
+
+    // Recessed front vault door + hinges
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.96, 0.12), bronzeMat);
+    doorFrame.position.set(0, 0.65, 0.61);
+    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.84, 0.08), brightGoldMat);
+    doorPanel.position.set(0, 0.65, 0.66);
+    for (const hy of [0.36, 0.94]) {
+      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 10), bronzeMat);
+      hinge.position.set(-0.54, hy, 0.66);
+      root.add(hinge);
+    }
+
+    // Rotating Ship-Helm Lock Wheel
+    const wheelGroup = new THREE.Group();
+    wheelGroup.position.set(0.04, 0.65, 0.74);
+    const wheelRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 10, 24), bronzeMat);
+    const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.1, 14), brightGoldMat);
+    wheelHub.rotation.x = Math.PI / 2;
+    const wheelGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), rubyMat);
+    wheelGem.position.z = 0.06;
+    wheelGroup.add(wheelRing, wheelHub, wheelGem);
+    for (let i = 0; i < 4; i++) {
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 8), brightGoldMat);
+      spoke.rotation.z = (i / 4) * Math.PI;
+      wheelGroup.add(spoke);
+    }
+
+    // Top crown lid group
+    lidPivot.position.set(0, 1.24, -0.58);
+    const topCap = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.14, 1.3), brightGoldMat);
+    topCap.position.set(0, 0.07, 0.58);
+
+    // Royal Crown mounted on top of the Gold Safe
+    const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.34, 0.16, 18), brightGoldMat);
+    crownBase.position.set(0, 0.22, 0.58);
+    lidPivot.add(topCap, crownBase);
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 8), brightGoldMat);
+      spike.position.set(Math.cos(ang) * 0.3, 0.39, 0.58 + Math.sin(ang) * 0.3);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), i % 2 === 0 ? rubyMat : diamondMat);
+      gem.position.set(Math.cos(ang) * 0.3, 0.51, 0.58 + Math.sin(ang) * 0.3);
+      lidPivot.add(spike, gem);
+    }
+    const centerOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), diamondMat);
+    centerOrb.position.set(0, 0.34, 0.58);
+    lidPivot.add(centerOrb);
+
+    root.userData.wheel = wheelGroup;
+    root.add(vaultBody, doorFrame, doorPanel, wheelGroup, lidPivot);
+  }
+
+  // Slight centered vertical alignment for modal preview framing
+  const pivotOffset = new THREE.Group();
+  root.position.y = -0.62;
+  pivotOffset.add(root);
+  pivotOffset.userData.lidPivot = lidPivot;
+  pivotOffset.userData.wheel = root.userData.wheel;
+  pivotOffset.traverse((c) => {
+    if ((c as THREE.Mesh).isMesh) c.castShadow = true;
+  });
+  return pivotOffset;
+}
+
