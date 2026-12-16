@@ -71,6 +71,7 @@ export function pickRandomSpecialChallengeId(excludeId?: string): string {
 
 function normalizeMode(rawMode: unknown): GameMode {
   if (rawMode === 'special' || rawMode === 'target') return 'special';
+  if (rawMode === 'ranked') return 'ranked';
   return 'endless';
 }
 
@@ -130,6 +131,7 @@ export function createDefaultSave(lang: Language = 'ru'): SaveData {
     selectedVictoryAnim: 'victory_dance',
     selectedDefeatAnim: 'defeat_sigh',
     selectedMode: 'endless',
+    rankedFormat: '1v1',
     winStreak: 0,
     language: lang,
     audio: {
@@ -336,6 +338,7 @@ export function mergeSaveData(
     ...base,
     ...parsed,
     selectedMode: normalizeMode(parsed.selectedMode),
+    rankedFormat: parsed.rankedFormat === '2v2' ? '2v2' : '1v1',
     selectedSkins: needsSkinResetV2
       ? { ...base.selectedSkins }
       : { ...base.selectedSkins, ...(parsed.selectedSkins || {}) },

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BellOff, Check, Gamepad2, Shield, Sparkles, Swords, Trophy, Users, X } from 'lucide-react';
+import { Check, Gamepad2, Shield, Sparkles, Swords, Trophy, Users, X } from 'lucide-react';
 import { AudioEngine } from '../game/Audio';
 import { CHARACTERS } from '../game/data';
 import { TRANSLATIONS } from '../game/i18n';
@@ -11,8 +11,7 @@ interface PartyInviteModalProps {
   invite: PartyInviteItem;
   lang: Language;
   onAccept: (invite: PartyInviteItem) => void;
-  onDecline: (invite: PartyInviteItem) => void;
-  onMute5Min: (invite: PartyInviteItem) => void;
+  onDecline: (invite: PartyInviteItem, muteFor5Min: boolean) => void;
 }
 
 const LEAGUE_BADGE_CLASSES: Record<LeagueId, string> = {
@@ -29,10 +28,10 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
   lang,
   onAccept,
   onDecline,
-  onMute5Min,
 }) => {
   const dict = TRANSLATIONS[lang];
   const [thumbsReady, setThumbsReady] = useState(false);
+  const [muteFor5Min, setMuteFor5Min] = useState(false);
 
   useEffect(() => {
     try {
@@ -43,9 +42,10 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
     setThumbsReady(true);
   }, []);
 
-  const charId = invite.fromCharacterId && CHARACTERS[invite.fromCharacterId]
-    ? invite.fromCharacterId
-    : 'yura';
+  const charId =
+    invite.fromCharacterId && CHARACTERS[invite.fromCharacterId]
+      ? invite.fromCharacterId
+      : 'yura';
   const skinId = invite.fromSkinId || CHARACTERS[charId].defaultSkinId;
   const senderThumb = thumbsReady ? getSkinThumbnail(skinId) : null;
 
@@ -60,13 +60,13 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
   return (
     <div
       data-testid="party-invite-fullscreen-modal"
-      className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/65 backdrop-blur-[8px]"
+      className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-[#080c18]/78 backdrop-blur-[14px] [-webkit-backdrop-filter:blur(14px)]"
     >
-      <div className="relative w-full max-w-md rounded-[30px] border-[3px] border-amber-300 bg-gradient-to-b from-slate-900 via-blue-950/95 to-slate-950 shadow-[0_0_52px_rgba(56,189,248,0.45),0_0_24px_rgba(250,204,21,0.55)] overflow-hidden animate-party-card-in">
-        {/* Top Glowing Brawl Header Strip */}
-        <div className="relative px-5 py-4 bg-gradient-to-r from-sky-600/85 via-blue-600/85 to-amber-500/85 border-b-[3px] border-amber-200/80 flex items-center justify-center gap-2.5 text-center shadow-lg">
-          <Swords className="w-6 h-6 text-yellow-200 shrink-0 drop-shadow" />
-          <h2 className="font-black text-lg sm:text-xl tracking-wider uppercase text-white drop-shadow-[0_3px_0_rgba(15,23,42,0.9)]">
+      <div className="relative w-[min(460px,92vw)] rounded-[28px] border-[3px] border-[#fbbf24] bg-gradient-to-b from-[#1e3a8a] to-[#0f172a] shadow-[0_0_48px_rgba(251,191,36,0.45),0_20px_50px_rgba(0,0,0,0.7)] overflow-hidden animate-party-card-in">
+        {/* Header */}
+        <div className="relative px-5 py-4 bg-gradient-to-r from-[#1d4ed8]/90 via-[#2563eb]/90 to-[#d97706]/85 border-b-[3px] border-[#fbbf24] flex items-center justify-center gap-2.5 text-center shadow-lg">
+          <Swords className="w-6 h-6 text-[#fde047] shrink-0 drop-shadow" />
+          <h2 className="font-black text-lg sm:text-xl tracking-wider uppercase text-white [text-shadow:0_2px_0_#000]">
             {dict.online.party.modalTitle}
           </h2>
         </div>
@@ -74,8 +74,8 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
         {/* Body */}
         <div className="p-5 sm:p-6 space-y-4">
           {/* Sender Showcase Card */}
-          <div className="rounded-2xl border-2 border-sky-400/60 bg-slate-950/80 p-3.5 sm:p-4 flex items-center gap-3.5 shadow-inner">
-            <div className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-2xl border-[3px] border-amber-300 bg-gradient-to-b from-sky-900/70 via-slate-900 to-slate-950 flex items-center justify-center shrink-0 overflow-hidden shadow-[0_0_20px_rgba(56,189,248,0.35)]">
+          <div className="rounded-2xl border-2 border-[#60a5fa]/65 bg-[#080c18]/75 p-3.5 sm:p-4 flex items-center gap-3.5 shadow-inner">
+            <div className="relative w-20 h-24 sm:w-24 sm:h-28 rounded-2xl border-[3px] border-[#fbbf24] bg-gradient-to-b from-[#1e3a8a]/80 to-[#0f172a] flex items-center justify-center shrink-0 overflow-hidden shadow-[0_0_20px_rgba(251,191,36,0.3)]">
               {senderThumb ? (
                 <img
                   src={senderThumb}
@@ -93,7 +93,7 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
             </div>
 
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="font-black text-lg sm:text-xl text-white truncate drop-shadow">
+              <div className="font-black text-lg sm:text-xl text-white truncate [text-shadow:0_2px_0_#000]">
                 {displayName}
               </div>
 
@@ -108,12 +108,12 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/75 text-amber-200 text-xs font-black tabular-nums">
                   <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span>{trophies.toLocaleString()}</span>
+                  <span>🏆 {trophies.toLocaleString()}</span>
                 </span>
               </div>
 
-              {/* Selected Mode Chip */}
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-400/50 text-sky-200 text-xs font-extrabold">
+              {/* Invited Mode Chip */}
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/60 text-sky-100 text-xs font-extrabold">
                 <Gamepad2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
                 <span className="truncate">
                   {dict.online.party.modePrefix}: {modeText}
@@ -122,43 +122,58 @@ export const PartyInviteModal: React.FC<PartyInviteModalProps> = ({
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex flex-col gap-2.5">
+          {/* Two Side-by-Side Brawl Action Buttons */}
+          <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
               data-testid="party-invite-accept-btn"
               onMouseEnter={() => AudioEngine.playHover()}
               onClick={() => onAccept(invite)}
-              className="w-full py-3.5 px-4 rounded-2xl border-2 border-emerald-200 border-b-[6px] border-b-emerald-800 bg-gradient-to-b from-emerald-300 via-emerald-400 to-green-600 text-slate-950 font-black text-base sm:text-lg uppercase tracking-wider shadow-[0_6px_22px_rgba(16,185,129,0.45)] flex items-center justify-center gap-2 cursor-pointer transition hover:brightness-110 active:translate-y-0.5"
+              className="w-full py-3.5 px-3 rounded-2xl border-2 border-[#86efac]/85 border-b-[5px] border-b-[#14532d] bg-gradient-to-b from-[#22c55e] to-[#16a34a] text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-[0_6px_22px_rgba(34,197,94,0.4)] flex items-center justify-center gap-1.5 cursor-pointer transition hover:brightness-110 active:translate-y-0.5 [text-shadow:0_2px_0_rgba(0,0,0,0.45)]"
             >
-              <Check className="w-5 h-5 stroke-[3]" />
               <span>{dict.online.party.acceptBtn}</span>
             </button>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                data-testid="party-invite-decline-btn"
-                onMouseEnter={() => AudioEngine.playHover()}
-                onClick={() => onDecline(invite)}
-                className="w-full py-2.5 px-3 rounded-2xl border-2 border-rose-300/80 border-b-4 border-b-rose-900 bg-gradient-to-b from-rose-500 to-red-700 text-white font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition hover:brightness-110 active:translate-y-0.5"
-              >
-                <X className="w-4 h-4 stroke-[3]" />
-                <span>{dict.online.party.declineBtn}</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="party-invite-mute-btn"
-                onMouseEnter={() => AudioEngine.playHover()}
-                onClick={() => onMute5Min(invite)}
-                className="w-full py-2.5 px-3 rounded-2xl border-2 border-slate-500 border-b-4 border-b-slate-900 bg-gradient-to-b from-slate-600 to-slate-800 text-slate-100 font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition hover:brightness-110 active:translate-y-0.5"
-              >
-                <BellOff className="w-4 h-4 shrink-0" />
-                <span>{dict.online.party.mute5MinBtn}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              data-testid="party-invite-decline-btn"
+              onMouseEnter={() => AudioEngine.playHover()}
+              onClick={() => onDecline(invite, muteFor5Min)}
+              className="w-full py-3.5 px-3 rounded-2xl border-2 border-[#fca5a5]/80 border-b-[5px] border-b-[#7f1d1d] bg-gradient-to-b from-[#ef4444] to-[#dc2626] text-white font-black text-sm sm:text-base uppercase tracking-wider shadow-[0_6px_22px_rgba(239,68,68,0.35)] flex items-center justify-center gap-1.5 cursor-pointer transition hover:brightness-110 active:translate-y-0.5 [text-shadow:0_2px_0_rgba(0,0,0,0.45)]"
+            >
+              <span>{dict.online.party.declineBtn}</span>
+            </button>
           </div>
+
+          {/* Interactive Blue -> Orange Mute-for-5-Min Checkbox Row */}
+          <label
+            data-testid="party-invite-mute-checkbox-row"
+            className="flex items-center justify-center gap-2.5 pt-1 cursor-pointer select-none group"
+          >
+            <input
+              type="checkbox"
+              data-testid="party-invite-mute-checkbox"
+              checked={muteFor5Min}
+              onChange={(e) => {
+                AudioEngine.playClick();
+                setMuteFor5Min(e.target.checked);
+              }}
+              className="sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className={`w-6 h-6 rounded-[6px] flex items-center justify-center transition-colors shrink-0 shadow-md ${
+                muteFor5Min
+                  ? 'bg-[#f97316] border-2 border-[#fdba74]'
+                  : 'bg-[#2563eb] border-2 border-[#60a5fa] group-hover:brightness-110'
+              }`}
+            >
+              {muteFor5Min && <Check className="w-4 h-4 text-white stroke-[3.5]" />}
+            </span>
+            <span className="text-sm font-black text-slate-100 tracking-wide">
+              {dict.online.party.mute5MinBtn}
+            </span>
+          </label>
         </div>
       </div>
     </div>

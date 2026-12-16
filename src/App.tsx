@@ -98,6 +98,7 @@ import {
   formatNicknameWithTag,
   getNormalizedCalendarState,
   getTeamTargetWeight,
+  isOnlineFormatAllowed,
   spinWheelInSave,
   toggleEquipCosmeticInSave,
 } from './game/rules';
@@ -285,6 +286,8 @@ export default function App() {
     bySender: Record<string, number>;
   }>({ total: 0, bySender: {} });
   const [party, setParty] = useState<PartyState | null>(null);
+  const partyRef = useRef<PartyState | null>(null);
+  partyRef.current = party;
   const [incomingPartyInvite, setIncomingPartyInvite] = useState<PartyInviteItem | null>(null);
   const mutedPartyInvitersRef = useRef<Map<string, number>>(new Map());
   const [partyMuteToast, setPartyMuteToast] = useState<string | null>(null);
@@ -556,6 +559,7 @@ export default function App() {
         () => {
           setOnlineError('CONNECTION_FAILED');
         },
+        initialSnapshot.matchType === 'ranked',
       );
     },
     [detachFirestoreRoom],
@@ -728,7 +732,7 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [onlineRoom?.code, onlineRoom?.phase, onlineSelfId]);
 
-  // Every 1.5s while alone in an open online queue room, merge into an earlier open room if one appeared
+  // Every 1.5s while alone in an open online/ranked queue room, merge into an earlier open room if one appeared
   const onlineHumanCount = (onlineRoom?.players ?? []).filter(
     (p) => !p.isBot && !p.spectator,
   ).length;
@@ -737,7 +741,7 @@ export default function App() {
       gameState !== 'online_lobby' ||
       !onlineRoom ||
       onlineRoom.phase !== 'lobby' ||
-      onlineRoom.matchType !== 'online' ||
+      (onlineRoom.matchType !== 'online' && onlineRoom.matchType !== 'ranked') ||
       !onlineSelfId ||
       onlineHumanCount > 1
     ) {
@@ -752,7 +756,7 @@ export default function App() {
       if (
         !docSnap ||
         docSnap.phase !== 'lobby' ||
-        docSnap.matchType !== 'online' ||
+        (docSnap.matchType !== 'online' && docSnap.matchType !== 'ranked') ||
         (docSnap.players ?? []).filter((p) => !p.isBot && !p.spectator).length > 1
       ) {
         return;
@@ -763,6 +767,7 @@ export default function App() {
         currentCode: docSnap.code,
         currentCreatedAt: docSnap.createdAt ?? Date.now(),
         format: docSnap.format,
+        ranked: docSnap.matchType === 'ranked',
         player: {
           ...buildLocalPlayerProfile(),
           playerId: onlineSelfId,
@@ -1131,7 +1136,7 @@ export default function App() {
       trailId: activeTrail,
       cosmetics: save.equippedCosmetics,
       petId: activePet,
-      mode: save.selectedMode,
+      mode: save.selectedMode === 'ranked' ? 'endless' : save.selectedMode,
       lang: save.language,
       previewSpinMode: isShopOpen,
       previewWalkMode: isShopOpen && previewWalkMode,
@@ -1201,7 +1206,59 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [gameState]);
 
+  const handleStartRankedMatch = useCallback(
+    (formatOverride?: '1v1' | '2v2', nicknameOverride?: string) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      AudioEngine.unlock();
+      AudioEngine.playStartConfirm();
+      AudioEngine.startMusic('lobby');
+      const cur = saveRef.current;
+      const fmt: '1v1' | '2v2' = formatOverride ?? (cur.rankedFormat === '2v2' ? '2v2' : '1v1');
+      if (formatOverride && cur.rankedFormat !== formatOverride) {
+        updateSave((prev) => ({ ...prev, rankedFormat: formatOverride }));
+      }
+      const partySize = partyRef.current?.members.length ?? 1;
+      if (!isOnlineFormatAllowed(fmt, partySize)) {
+        setOnlineError('PARTY_LOCKED');
+        setActiveModal('online');
+        return;
+      }
+      const rawNick = (nicknameOverride || cur.nickname || cloudProfileRef.current?.nickname || '').trim();
+      if (rawNick.length < 2) {
+        setOnlineError('INVALID_NICKNAME');
+        setActiveModal('online');
+        return;
+      }
+      setOnlineLoading(true);
+      setOnlineError(null);
+      const hostMap = cur.unlockedMaps.includes(cur.selectedMap) ? cur.selectedMap : 'kitchen';
+      void (async () => {
+        const res = await findOrCreateOnlineFirestoreRoom({
+          player: buildLocalPlayerProfile(rawNick),
+          format: fmt,
+          mapId: hostMap,
+          hostUnlockedMaps: cur.unlockedMaps,
+          ranked: true,
+        });
+        setOnlineLoading(false);
+        if (res.ok && res.code && res.playerId && res.snapshot) {
+          attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+        } else {
+          setOnlineError(res.error || 'CONNECTION_FAILED');
+          setActiveModal('online');
+        }
+      })();
+    },
+    [attachToFirestoreRoom, buildLocalPlayerProfile, updateSave],
+  );
+
   const handleStartGame = useCallback(() => {
+    if (saveRef.current.selectedMode === 'ranked') {
+      handleStartRankedMatch();
+      return;
+    }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -1214,7 +1271,7 @@ export default function App() {
     setRunSummary(null);
     AudioEngine.playStartConfirm();
     engineRef.current?.startGame();
-  }, []);
+  }, [handleStartRankedMatch]);
 
   const handlePause = useCallback(() => {
     AudioEngine.playClick();
@@ -1700,8 +1757,14 @@ export default function App() {
       mutedPartyInvitersRef.current.set(key, Date.now() + 5 * 60 * 1000);
     }
     setIncomingPartyInvite(null);
-    const dict = TRANSLATIONS[saveRef.current.language];
-    setPartyMuteToast(`${dict.online.party.mutedToastPrefix} ${invite.fromNickname}`);
+    const lng = saveRef.current.language;
+    const msg =
+      lng === 'ru'
+        ? `Приглашения от ${invite.fromNickname} заглушены на 5 минут`
+        : lng === 'es'
+          ? `Invitaciones de ${invite.fromNickname} silenciadas por 5 minutos`
+          : `Invites from ${invite.fromNickname} muted for 5 minutes`;
+    setPartyMuteToast(msg);
     if (partyMuteToastTimerRef.current !== null) {
       window.clearTimeout(partyMuteToastTimerRef.current);
     }
@@ -1870,6 +1933,10 @@ export default function App() {
           onDismissLobbyInvite={handleDismissLobbyInvite}
           onLeaveParty={handleLeaveParty}
           onStart={handleStartGame}
+          onStartRanked={() => handleStartRankedMatch()}
+          onSelectRankedFormat={(fmt) =>
+            updateSave((prev) => ({ ...prev, rankedFormat: fmt }))
+          }
           onOpenOnline={() => {
             AudioEngine.unlock();
             AudioEngine.playStartConfirm();
@@ -1915,6 +1982,7 @@ export default function App() {
           errorCode={onlineError}
           loading={onlineLoading}
           onSaveNickname={(nick) => updateSave((prev) => ({ ...prev, nickname: nick }))}
+          onStartRankedMatch={(fmt, nick) => handleStartRankedMatch(fmt, nick)}
           onStartOnlineMatch={(teamFormat: TeamFormat, nick: string) => {
             AudioEngine.playClick();
             setOnlineLoading(true);
@@ -2813,8 +2881,13 @@ export default function App() {
           invite={incomingPartyInvite}
           lang={save.language}
           onAccept={handleAcceptPartyInvite}
-          onDecline={handleDismissPartyInvite}
-          onMute5Min={handleMutePartyInvite}
+          onDecline={(invite, muteFor5Min) => {
+            if (muteFor5Min) {
+              handleMutePartyInvite(invite);
+            } else {
+              handleDismissPartyInvite(invite);
+            }
+          }}
         />
       )}
 
@@ -2822,7 +2895,7 @@ export default function App() {
       {partyMuteToast && (
         <div
           data-testid="party-mute-toast"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 rounded-2xl bg-slate-950/95 border-2 border-slate-500 text-slate-100 font-black text-xs sm:text-sm shadow-2xl pointer-events-none"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[99999] px-4 py-2.5 rounded-2xl bg-slate-950/95 border-2 border-[#fbbf24] text-slate-100 font-black text-xs sm:text-sm shadow-2xl pointer-events-none"
         >
           🔕 {partyMuteToast}
         </div>

@@ -736,6 +736,7 @@ export function computeOnlineMatchResults(
 }
 
 const localRooms = new Map<string, FirestoreRoomDoc>();
+const roomRankedMap = new Map<string, boolean>();
 const localRoomSubs = new Map<
   string,
   Set<{
@@ -743,6 +744,85 @@ const localRoomSubs = new Map<
     onMissing: () => void;
   }>
 >();
+
+function getRoomBranchPath(code: string, isRanked: boolean): string {
+  const upper = code.trim().toUpperCase();
+  return isRanked ? `rooms/ranked/${upper}` : `rooms/${upper}`;
+}
+
+function getMatchBranchPath(code: string, isRanked: boolean): string {
+  const upper = code.trim().toUpperCase();
+  return isRanked ? `matches/ranked/${upper}` : `matches/${upper}`;
+}
+
+async function resolveRoomLocation(
+  rtdb: ReturnType<typeof getRtdb>,
+  code: string,
+  rankedHint?: boolean,
+): Promise<{
+  isRanked: boolean;
+  roomPath: string;
+  matchPath: string;
+  data: FirestoreRoomDoc | null;
+}> {
+  const upper = code.trim().toUpperCase();
+  if (typeof rankedHint === 'boolean') {
+    roomRankedMap.set(upper, rankedHint);
+    const roomPath = getRoomBranchPath(upper, rankedHint);
+    const snap = await rtdbGet(rtdbRef(rtdb, roomPath));
+    return {
+      isRanked: rankedHint,
+      roomPath,
+      matchPath: getMatchBranchPath(upper, rankedHint),
+      data: normalizeRtdbRoomDoc(snap.val()),
+    };
+  }
+  const cached = roomRankedMap.get(upper);
+  if (cached !== undefined) {
+    const roomPath = getRoomBranchPath(upper, cached);
+    const snap = await rtdbGet(rtdbRef(rtdb, roomPath));
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (data) {
+      return {
+        isRanked: cached,
+        roomPath,
+        matchPath: getMatchBranchPath(upper, cached),
+        data,
+      };
+    }
+  }
+  const casualPath = getRoomBranchPath(upper, false);
+  const casualSnap = await rtdbGet(rtdbRef(rtdb, casualPath));
+  const casualData = normalizeRtdbRoomDoc(casualSnap.val());
+  if (casualData) {
+    const rankedFlag = casualData.matchType === 'ranked';
+    roomRankedMap.set(upper, rankedFlag);
+    return {
+      isRanked: rankedFlag,
+      roomPath: casualPath,
+      matchPath: getMatchBranchPath(upper, false),
+      data: casualData,
+    };
+  }
+  const rankedPath = getRoomBranchPath(upper, true);
+  const rankedSnap = await rtdbGet(rtdbRef(rtdb, rankedPath));
+  const rankedData = normalizeRtdbRoomDoc(rankedSnap.val());
+  if (rankedData) {
+    roomRankedMap.set(upper, true);
+    return {
+      isRanked: true,
+      roomPath: rankedPath,
+      matchPath: getMatchBranchPath(upper, true),
+      data: rankedData,
+    };
+  }
+  return {
+    isRanked: Boolean(cached),
+    roomPath: getRoomBranchPath(upper, Boolean(cached)),
+    matchPath: getMatchBranchPath(upper, Boolean(cached)),
+    data: null,
+  };
+}
 
 function notifyLocalRoom(code: string): void {
   const upper = code.toUpperCase();
@@ -842,13 +922,13 @@ function normalizeMatchPlayersMap(
 async function syncRoomDisconnectHook(
   code: string,
   players: FirestoreRoomPlayer[],
+  isRanked = roomRankedMap.get(code.toUpperCase()) ?? false,
 ): Promise<void> {
   if (!isFirebaseConfigured()) return;
   try {
     const rtdb = getRtdb();
-    const upper = code.toUpperCase();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
-    const matchRef = rtdbRef(rtdb, `matches/${upper}`);
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(code, isRanked));
+    const matchRef = rtdbRef(rtdb, getMatchBranchPath(code, isRanked));
     const humanCount = players.filter((p) => !p.isBot && !p.spectator).length;
     if (humanCount <= 1) {
       await rtdbOnDisconnect(roomRef).remove();
@@ -862,13 +942,15 @@ async function syncRoomDisconnectHook(
   }
 }
 
-async function cancelRoomDisconnectHook(code: string): Promise<void> {
+async function cancelRoomDisconnectHook(
+  code: string,
+  isRanked = roomRankedMap.get(code.toUpperCase()) ?? false,
+): Promise<void> {
   if (!isFirebaseConfigured()) return;
   try {
     const rtdb = getRtdb();
-    const upper = code.toUpperCase();
-    await rtdbOnDisconnect(rtdbRef(rtdb, `rooms/${upper}`)).cancel();
-    await rtdbOnDisconnect(rtdbRef(rtdb, `matches/${upper}`)).cancel();
+    await rtdbOnDisconnect(rtdbRef(rtdb, getRoomBranchPath(code, isRanked))).cancel();
+    await rtdbOnDisconnect(rtdbRef(rtdb, getMatchBranchPath(code, isRanked))).cancel();
   } catch {
     // ignore
   }
@@ -952,12 +1034,16 @@ export async function createFirestoreRoom(params: {
       };
     }
 
+    const isRanked = params.matchType === 'ranked';
     const rtdb = getRtdb();
     let code = '';
     for (let attempt = 0; attempt < 8; attempt++) {
       const candidate = generateRoomCodeString();
-      const existing = await rtdbGet(rtdbRef(rtdb, `rooms/${candidate}`));
-      if (!existing.exists()) {
+      const [existingCasual, existingRanked] = await Promise.all([
+        rtdbGet(rtdbRef(rtdb, getRoomBranchPath(candidate, false))),
+        rtdbGet(rtdbRef(rtdb, getRoomBranchPath(candidate, true))),
+      ]);
+      if (!existingCasual.exists() && !existingRanked.exists()) {
         code = candidate;
         break;
       }
@@ -966,6 +1052,7 @@ export async function createFirestoreRoom(params: {
       return { ok: false, error: 'CONNECTION_FAILED' };
     }
 
+    roomRankedMap.set(code, isRanked);
     const now = Date.now();
     const roomDoc: FirestoreRoomDoc = sanitizeForFirestore({
       code,
@@ -994,10 +1081,10 @@ export async function createFirestoreRoom(params: {
       updatedAt: now,
     });
 
-    const roomRef = rtdbRef(rtdb, `rooms/${code}`);
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(code, isRanked));
     await rtdbSet(roomRef, roomDoc);
     await rtdbOnDisconnect(roomRef).remove();
-    await rtdbOnDisconnect(rtdbRef(rtdb, `matches/${code}`)).remove();
+    await rtdbOnDisconnect(rtdbRef(rtdb, getMatchBranchPath(code, isRanked))).remove();
 
     return {
       ok: true,
@@ -1016,6 +1103,7 @@ export async function joinFirestoreRoom(params: {
   code: string;
   player: RoomPlayerProfileInput;
   asSpectator?: boolean;
+  ranked?: boolean;
 }): Promise<{
   ok: boolean;
   code?: string;
@@ -1086,12 +1174,13 @@ export async function joinFirestoreRoom(params: {
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${cleanCode}`);
-    const snap = await rtdbGet(roomRef);
-    const data = normalizeRtdbRoomDoc(snap.val());
+    const resolved = await resolveRoomLocation(rtdb, cleanCode, params.ranked);
+    const roomRef = rtdbRef(rtdb, resolved.roomPath);
+    const data = resolved.data;
     if (!data) {
       return { ok: false, error: 'ROOM_NOT_FOUND' };
     }
+    const isRanked = resolved.isRanked;
 
     const playerId = params.player.playerId || generatePlayerId();
     const now = Date.now();
@@ -1110,7 +1199,7 @@ export async function joinFirestoreRoom(params: {
         updatedAt: now,
       });
       await rtdbUpdate(roomRef, { players: updated.players, updatedAt: now });
-      await syncRoomDisconnectHook(cleanCode, updated.players);
+      await syncRoomDisconnectHook(cleanCode, updated.players, isRanked);
       return {
         ok: true,
         code: cleanCode,
@@ -1157,7 +1246,7 @@ export async function joinFirestoreRoom(params: {
       [`playerStates/${playerId}`]: updated.playerStates[playerId],
       updatedAt: now,
     });
-    await syncRoomDisconnectHook(cleanCode, nextPlayers);
+    await syncRoomDisconnectHook(cleanCode, nextPlayers, isRanked);
 
     return {
       ok: true,
@@ -1176,6 +1265,7 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
   format: TeamFormat;
   mapId?: MapId;
   hostUnlockedMaps?: MapId[];
+  ranked?: boolean;
 }): Promise<{
   ok: boolean;
   code?: string;
@@ -1183,13 +1273,15 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
   snapshot?: OnlineRoomSnapshot;
   error?: string;
 }> {
+  const isRanked = Boolean(params.ranked);
+  const targetMatchType: MatchType = isRanked ? 'ranked' : 'online';
   try {
     if (!isFirebaseConfigured()) {
       const now = Date.now();
       const candidates: FirestoreRoomDoc[] = [];
       for (const d of localRooms.values()) {
         if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
-        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (d.matchType !== targetMatchType || d.format !== params.format) continue;
         if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
         const activeCount = (d.players ?? []).filter((p) => !p.spectator).length;
         if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
@@ -1197,13 +1289,17 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
       }
       candidates.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
       for (const c of candidates) {
-        const joined = await joinFirestoreRoom({ code: c.code, player: params.player });
+        const joined = await joinFirestoreRoom({
+          code: c.code,
+          player: params.player,
+          ranked: isRanked,
+        });
         if (joined.ok) return joined;
       }
       return await createFirestoreRoom({
         host: params.player,
         format: params.format,
-        matchType: 'online',
+        matchType: targetMatchType,
         mode: 'team_battle',
         mapId: params.mapId ?? 'kitchen',
         hostUnlockedMaps: params.hostUnlockedMaps ?? ['kitchen'],
@@ -1214,16 +1310,17 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
     }
 
     const rtdb = getRtdb();
-    const roomsSnap = await rtdbGet(rtdbRef(rtdb, 'rooms'));
+    const roomsSnap = await rtdbGet(rtdbRef(rtdb, isRanked ? 'rooms/ranked' : 'rooms'));
     const now = Date.now();
     const candidates: FirestoreRoomDoc[] = [];
 
     if (roomsSnap.exists()) {
       const allRooms = roomsSnap.val() as Record<string, unknown>;
-      for (const raw of Object.values(allRooms)) {
+      for (const [key, raw] of Object.entries(allRooms)) {
+        if (!isRanked && key === 'ranked') continue;
         const d = normalizeRtdbRoomDoc(raw);
         if (!d || d.status !== 'waiting' || d.phase !== 'lobby') continue;
-        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (d.matchType !== targetMatchType || d.format !== params.format) continue;
         if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
         const activeCount = d.players.filter((p) => !p.spectator).length;
         if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
@@ -1240,6 +1337,7 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
       const joined = await joinFirestoreRoom({
         code: candidate.code,
         player: params.player,
+        ranked: isRanked,
       });
       if (joined.ok) {
         return joined;
@@ -1249,7 +1347,7 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
     return await createFirestoreRoom({
       host: params.player,
       format: params.format,
-      matchType: 'online',
+      matchType: targetMatchType,
       mode: 'team_battle',
       mapId: params.mapId ?? 'kitchen',
       hostUnlockedMaps: params.hostUnlockedMaps ?? ['kitchen'],
@@ -1268,6 +1366,7 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
   currentCreatedAt: number;
   format: TeamFormat;
   player: RoomPlayerProfileInput;
+  ranked?: boolean;
 }): Promise<{
   migrated: boolean;
   code?: string;
@@ -1276,11 +1375,13 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
 }> {
   const upperCurrent = params.currentCode.trim().toUpperCase();
   if (!upperCurrent) return { migrated: false };
+  const isRanked = Boolean(params.ranked ?? roomRankedMap.get(upperCurrent));
+  const targetMatchType: MatchType = isRanked ? 'ranked' : 'online';
   try {
     const now = Date.now();
     if (!isFirebaseConfigured()) {
       const myDoc = localRooms.get(upperCurrent);
-      if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== 'online') {
+      if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== targetMatchType) {
         return { migrated: false };
       }
       const myHumans = (myDoc.players ?? []).filter((p) => !p.isBot && !p.spectator).length;
@@ -1290,7 +1391,7 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
       for (const d of localRooms.values()) {
         if (d.code === upperCurrent) continue;
         if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
-        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (d.matchType !== targetMatchType || d.format !== params.format) continue;
         if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
         const isEarlier =
           (d.createdAt ?? 0) < params.currentCreatedAt ||
@@ -1307,6 +1408,7 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
         const joined = await joinFirestoreRoom({
           code: candidate.code,
           player: params.player,
+          ranked: isRanked,
         });
         if (joined.ok && joined.code && joined.playerId && joined.snapshot) {
           localRooms.delete(upperCurrent);
@@ -1323,24 +1425,26 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
     }
 
     const rtdb = getRtdb();
-    const mySnap = await rtdbGet(rtdbRef(rtdb, `rooms/${upperCurrent}`));
+    const myRoomPath = getRoomBranchPath(upperCurrent, isRanked);
+    const mySnap = await rtdbGet(rtdbRef(rtdb, myRoomPath));
     const myDoc = normalizeRtdbRoomDoc(mySnap.val());
-    if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== 'online') {
+    if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== targetMatchType) {
       return { migrated: false };
     }
     const myHumans = myDoc.players.filter((p) => !p.isBot && !p.spectator).length;
     if (myHumans > 1) return { migrated: false };
 
-    const roomsSnap = await rtdbGet(rtdbRef(rtdb, 'rooms'));
+    const roomsSnap = await rtdbGet(rtdbRef(rtdb, isRanked ? 'rooms/ranked' : 'rooms'));
     if (!roomsSnap.exists()) return { migrated: false };
 
     const candidates: FirestoreRoomDoc[] = [];
     const allRooms = roomsSnap.val() as Record<string, unknown>;
-    for (const raw of Object.values(allRooms)) {
+    for (const [key, raw] of Object.entries(allRooms)) {
+      if (!isRanked && key === 'ranked') continue;
       const d = normalizeRtdbRoomDoc(raw);
       if (!d || d.code === upperCurrent) continue;
       if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
-      if (d.matchType !== 'online' || d.format !== params.format) continue;
+      if (d.matchType !== targetMatchType || d.format !== params.format) continue;
       if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
       const isEarlier =
         (d.createdAt ?? 0) < params.currentCreatedAt ||
@@ -1359,11 +1463,12 @@ export async function findEarlierOnlineRoomAndMigrate(params: {
       const joined = await joinFirestoreRoom({
         code: candidate.code,
         player: params.player,
+        ranked: isRanked,
       });
       if (joined.ok && joined.code && joined.playerId && joined.snapshot) {
-        await cancelRoomDisconnectHook(upperCurrent);
-        await rtdbRemove(rtdbRef(rtdb, `rooms/${upperCurrent}`)).catch(() => {});
-        await rtdbRemove(rtdbRef(rtdb, `matches/${upperCurrent}`)).catch(() => {});
+        await cancelRoomDisconnectHook(upperCurrent, isRanked);
+        await rtdbRemove(rtdbRef(rtdb, myRoomPath)).catch(() => {});
+        await rtdbRemove(rtdbRef(rtdb, getMatchBranchPath(upperCurrent, isRanked))).catch(() => {});
         return {
           migrated: true,
           code: joined.code,
@@ -1385,6 +1490,7 @@ export function subscribeFirestoreRoom(
   onUpdate: (data: { doc: FirestoreRoomDoc; snapshot: OnlineRoomSnapshot }) => void,
   onMissing: () => void,
   onError?: (err: unknown) => void,
+  isRankedHint?: boolean,
 ): () => void {
   const upper = code.trim().toUpperCase();
   if (!isFirebaseConfigured()) {
@@ -1404,9 +1510,11 @@ export function subscribeFirestoreRoom(
     };
   }
 
+  const isRanked = isRankedHint ?? roomRankedMap.get(upper) ?? false;
+  roomRankedMap.set(upper, isRanked);
   const rtdb = getRtdb();
-  const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
-  const matchPlayersRef = rtdbRef(rtdb, `matches/${upper}/players`);
+  const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
+  const matchPlayersRef = rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players`);
 
   let latestRoomDoc: FirestoreRoomDoc | null = null;
   let latestMatchPlayers: Record<string, FirestorePlayerLiveState> | null = null;
@@ -1491,7 +1599,8 @@ export async function setReadyInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.phase !== 'lobby') return;
@@ -1537,7 +1646,8 @@ export async function updatePlayerInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.phase !== 'lobby') return;
@@ -1599,7 +1709,8 @@ export async function updateSettingsInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
@@ -1660,7 +1771,8 @@ export async function assignTeamInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
@@ -1697,7 +1809,7 @@ export async function addBotInFirestoreRoom(
     const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
       const data = localRooms.get(upper);
-      if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+      if (!data || data.hostId !== hostId || data.phase !== 'lobby' || data.matchType === 'ranked') return;
       if (data.players.filter((p) => !p.spectator).length >= data.maxPlayers) return;
       const cap = data.isDualPlatform
         ? TEAM_FORMAT_TEAM_SIZE[data.format]
@@ -1722,10 +1834,11 @@ export async function addBotInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
-    if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+    if (!data || data.hostId !== hostId || data.phase !== 'lobby' || data.matchType === 'ranked') return;
     const activeCount = data.players.filter((p) => !p.spectator).length;
     if (activeCount >= data.maxPlayers) return;
 
@@ -1779,13 +1892,15 @@ export async function removeBotInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomPath = getRoomBranchPath(upper, isRanked);
+    const roomRef = rtdbRef(rtdb, roomPath);
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
     const players = data.players.filter((p) => !(p.id === botId && p.isBot));
     await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
-    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${botId}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, `${roomPath}/playerStates/${botId}`)).catch(() => {});
   } catch (err) {
     console.error('removeBotInFirestoreRoom RTDB error:', err);
   }
@@ -1816,15 +1931,18 @@ export async function kickPlayerFromFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomPath = getRoomBranchPath(upper, isRanked);
+    const matchPath = getMatchBranchPath(upper, isRanked);
+    const roomRef = rtdbRef(rtdb, roomPath);
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.hostId !== hostId || targetPlayerId === hostId) return;
     const players = data.players.filter((p) => p.id !== targetPlayerId);
     await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
-    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${targetPlayerId}`)).catch(() => {});
-    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}/players/${targetPlayerId}`)).catch(() => {});
-    await syncRoomDisconnectHook(upper, players);
+    await rtdbRemove(rtdbRef(rtdb, `${roomPath}/playerStates/${targetPlayerId}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, `${matchPath}/players/${targetPlayerId}`)).catch(() => {});
+    await syncRoomDisconnectHook(upper, players, isRanked);
   } catch (err) {
     console.error('kickPlayerFromFirestoreRoom RTDB error:', err);
   }
@@ -1864,17 +1982,21 @@ export async function leaveFirestoreRoom(code: string, playerId: string): Promis
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
-    const snap = await rtdbGet(roomRef);
-    const data = normalizeRtdbRoomDoc(snap.val());
+    const resolved = await resolveRoomLocation(rtdb, upper);
+    const roomPath = resolved.roomPath;
+    const matchPath = resolved.matchPath;
+    const isRanked = resolved.isRanked;
+    const roomRef = rtdbRef(rtdb, roomPath);
+    const data = resolved.data;
     if (!data) return;
 
     const remaining = data.players.filter((p) => p.id !== playerId);
     const remainingHumans = remaining.filter((p) => !p.isBot && !p.spectator);
     if (remainingHumans.length === 0) {
-      await cancelRoomDisconnectHook(upper);
+      await cancelRoomDisconnectHook(upper, isRanked);
       await rtdbRemove(roomRef).catch(() => {});
-      await rtdbRemove(rtdbRef(rtdb, `matches/${upper}`)).catch(() => {});
+      await rtdbRemove(rtdbRef(rtdb, matchPath)).catch(() => {});
+      roomRankedMap.delete(upper);
       return;
     }
 
@@ -1894,9 +2016,9 @@ export async function leaveFirestoreRoom(code: string, playerId: string): Promis
         updatedAt: Date.now(),
       }),
     );
-    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${playerId}`)).catch(() => {});
-    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}/players/${playerId}`)).catch(() => {});
-    await syncRoomDisconnectHook(upper, nextPlayers);
+    await rtdbRemove(rtdbRef(rtdb, `${roomPath}/playerStates/${playerId}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, `${matchPath}/players/${playerId}`)).catch(() => {});
+    await syncRoomDisconnectHook(upper, nextPlayers, isRanked);
   } catch (err) {
     console.error('leaveFirestoreRoom RTDB error:', err);
   }
@@ -1949,7 +2071,8 @@ export async function sendChatInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data) return;
@@ -1966,7 +2089,7 @@ export async function sendChatInFirestoreRoom(
     const chat = [...data.chat.slice(-29), msg];
     await rtdbUpdate(roomRef, sanitizeForFirestore({ chat, updatedAt: now }));
     await rtdbUpdate(
-      rtdbRef(rtdb, `matches/${upper}/players/${senderId}`),
+      rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players/${senderId}`),
       sanitizeForFirestore({
         emoteText: clean.slice(0, 48),
         emoteUntil: now + 3200,
@@ -2019,7 +2142,8 @@ export async function triggerTextEmoteInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data) return;
@@ -2037,7 +2161,7 @@ export async function triggerTextEmoteInFirestoreRoom(
     const chat = [...data.chat.slice(-29), msg];
     await rtdbUpdate(roomRef, sanitizeForFirestore({ chat, updatedAt: now }));
     await rtdbUpdate(
-      rtdbRef(rtdb, `matches/${upper}/players/${playerId}`),
+      rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players/${playerId}`),
       sanitizeForFirestore({
         emoteText: clean,
         emoteUntil: until,
@@ -2082,10 +2206,11 @@ export async function triggerAnimEmoteInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
+    const isRanked = roomRankedMap.get(upper) ?? false;
     const now = Date.now();
     const until = now + Math.round(durationSec * 1000);
     await rtdbUpdate(
-      rtdbRef(rtdb, `matches/${upper}/players/${playerId}`),
+      rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players/${playerId}`),
       sanitizeForFirestore({
         animEmote: emoteId,
         animEmoteUntil: until,
@@ -2110,7 +2235,7 @@ export async function startMatchInFirestoreRoom(
       if (data.hostId !== hostId) return { ok: false, reason: 'NOT_HOST' };
       if (data.phase !== 'lobby') return { ok: false, reason: 'MATCH_IN_PROGRESS' };
       const players = [...(data.players ?? [])];
-      if (fillBots && data.isDualPlatform) {
+      if (fillBots && data.isDualPlatform && data.matchType !== 'ranked') {
         const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
         while (players.filter((p) => !p.spectator && p.team === 'blue').length < cap) {
           players.push(createBotRoomPlayer(players, 'blue'));
@@ -2121,6 +2246,9 @@ export async function startMatchInFirestoreRoom(
       }
       const active = players.filter((p) => !p.spectator);
       if (active.length < 2) return { ok: false, reason: 'NEED_MORE_PLAYERS' };
+      if (data.matchType === 'ranked' && active.filter((p) => !p.isBot).length < 2) {
+        return { ok: false, reason: 'NEED_MORE_PLAYERS' };
+      }
       if (!active.every((p) => p.id === hostId || p.ready || p.isBot)) {
         return { ok: false, reason: 'NOT_ALL_READY' };
       }
@@ -2132,7 +2260,7 @@ export async function startMatchInFirestoreRoom(
         data.isDualPlatform,
       );
       const nextDoc: FirestoreRoomDoc =
-        data.matchType === 'online' && data.isDualPlatform
+        (data.matchType === 'online' || data.matchType === 'ranked') && data.isDualPlatform
           ? sanitizeForFirestore({
               ...data,
               status: 'playing',
@@ -2169,7 +2297,8 @@ export async function startMatchInFirestoreRoom(
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data) return { ok: false, reason: 'ROOM_NOT_FOUND' };
@@ -2177,7 +2306,7 @@ export async function startMatchInFirestoreRoom(
     if (data.phase !== 'lobby') return { ok: false, reason: 'MATCH_IN_PROGRESS' };
 
     const players = [...data.players];
-    if (fillBots && data.isDualPlatform) {
+    if (fillBots && data.isDualPlatform && data.matchType !== 'ranked') {
       const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
       while (players.filter((p) => !p.spectator && p.team === 'blue').length < cap) {
         players.push(createBotRoomPlayer(players, 'blue'));
@@ -2189,6 +2318,9 @@ export async function startMatchInFirestoreRoom(
 
     const active = players.filter((p) => !p.spectator);
     if (active.length < 2) {
+      return { ok: false, reason: 'NEED_MORE_PLAYERS' };
+    }
+    if (data.matchType === 'ranked' && active.filter((p) => !p.isBot).length < 2) {
       return { ok: false, reason: 'NEED_MORE_PLAYERS' };
     }
     const allOthersReady = active.every((p) => p.id === hostId || p.ready || p.isBot);
@@ -2205,7 +2337,7 @@ export async function startMatchInFirestoreRoom(
     );
 
     const roomPatch =
-      data.matchType === 'online' && data.isDualPlatform
+      (data.matchType === 'online' || data.matchType === 'ranked') && data.isDualPlatform
         ? sanitizeForFirestore({
             status: 'playing',
             phase: 'voting',
@@ -2235,7 +2367,10 @@ export async function startMatchInFirestoreRoom(
             updatedAt: now,
           });
 
-    await rtdbSet(rtdbRef(rtdb, `matches/${upper}/players`), sanitizeForFirestore(playerStates));
+    await rtdbSet(
+      rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked || data.matchType === 'ranked')}/players`),
+      sanitizeForFirestore(playerStates),
+    );
     await rtdbUpdate(roomRef, roomPatch);
     return { ok: true };
   } catch (err) {
@@ -2266,8 +2401,9 @@ export async function submitVoteInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
+    const isRanked = roomRankedMap.get(upper) ?? false;
     await rtdbUpdate(
-      rtdbRef(rtdb, `rooms/${upper}`),
+      rtdbRef(rtdb, getRoomBranchPath(upper, isRanked)),
       sanitizeForFirestore({
         [`voting/votes/${playerId}`]: optionId,
         updatedAt: Date.now(),
@@ -2349,7 +2485,8 @@ export async function advanceRoomPhaseInFirestore(
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data || data.hostId !== hostId) return;
@@ -2401,7 +2538,10 @@ export async function advanceRoomPhaseInFirestore(
         data.format,
         data.isDualPlatform,
       );
-      await rtdbSet(rtdbRef(rtdb, `matches/${upper}/players`), sanitizeForFirestore(playerStates));
+      await rtdbSet(
+        rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked || data.matchType === 'ranked')}/players`),
+        sanitizeForFirestore(playerStates),
+      );
       await rtdbUpdate(
         roomRef,
         sanitizeForFirestore({
@@ -2454,6 +2594,7 @@ export async function syncPlayerStateInFirestoreRoom(
     }
 
     const rtdb = getRtdb();
+    const isRanked = roomRankedMap.get(upper) ?? false;
     const updates: Record<string, unknown> = {
       [playerId]: sanitizeForFirestore({
         ...liveState,
@@ -2470,7 +2611,7 @@ export async function syncPlayerStateInFirestoreRoom(
         });
       }
     }
-    await rtdbUpdate(rtdbRef(rtdb, `matches/${upper}/players`), updates);
+    await rtdbUpdate(rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players`), updates);
   } catch (err) {
     console.error('syncPlayerStateInFirestoreRoom RTDB error:', err);
   }
@@ -2490,8 +2631,9 @@ export async function syncHostPlayersArrayInFirestoreRoom(
       return;
     }
     const rtdb = getRtdb();
+    const isRanked = roomRankedMap.get(upper) ?? false;
     await rtdbUpdate(
-      rtdbRef(rtdb, `rooms/${upper}`),
+      rtdbRef(rtdb, getRoomBranchPath(upper, isRanked)),
       sanitizeForFirestore({
         players,
         updatedAt: Date.now(),
@@ -2545,12 +2687,14 @@ export async function finishMatchInFirestoreRoom(
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked =
+      docSnapshot.matchType === 'ranked' || (roomRankedMap.get(upper) ?? false);
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const now = Date.now();
 
     const [roomSnap, matchSnap] = await Promise.all([
       rtdbGet(roomRef),
-      rtdbGet(rtdbRef(rtdb, `matches/${upper}/players`)),
+      rtdbGet(rtdbRef(rtdb, `${getMatchBranchPath(upper, isRanked)}/players`)),
     ]);
     const latest = normalizeRtdbRoomDoc(roomSnap.val());
     if (!latest) return null;
@@ -2638,7 +2782,8 @@ export async function rematchInFirestoreRoom(code: string, playerId: string): Pr
     }
 
     const rtdb = getRtdb();
-    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const isRanked = roomRankedMap.get(upper) ?? false;
+    const roomRef = rtdbRef(rtdb, getRoomBranchPath(upper, isRanked));
     const snap = await rtdbGet(roomRef);
     const data = normalizeRtdbRoomDoc(snap.val());
     if (!data) return;
@@ -2659,7 +2804,7 @@ export async function rematchInFirestoreRoom(code: string, playerId: string): Pr
       };
     });
 
-    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, getMatchBranchPath(upper, isRanked || data.matchType === 'ranked'))).catch(() => {});
     await rtdbUpdate(
       roomRef,
       sanitizeForFirestore({

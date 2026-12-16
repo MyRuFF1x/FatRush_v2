@@ -54,6 +54,7 @@ import {
   formatNicknameWithTag,
   getEmoteDisplayKey,
   getLeagueForTrophies,
+  getLeagueProgress,
   getTeamTargetWeight,
   isOnlineFormatAllowed,
 } from '../game/rules';
@@ -90,6 +91,7 @@ interface OnlineFormatModalProps {
   loading: boolean;
   onSaveNickname: (name: string) => void;
   onStartOnlineMatch: (format: TeamFormat, nickname: string) => void;
+  onStartRankedMatch?: (format: '1v1' | '2v2', nickname: string) => void;
   onCreateCustomLobby: (format: TeamFormat, nickname: string) => void;
   onJoinLobby: (nickname: string, code: string, asSpectator?: boolean) => void;
   onLeaveParty?: () => void;
@@ -106,6 +108,7 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
   loading,
   onSaveNickname,
   onStartOnlineMatch,
+  onStartRankedMatch,
   onCreateCustomLobby,
   onJoinLobby,
   onLeaveParty,
@@ -116,6 +119,10 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [localError, setLocalError] = useState<string | null>(null);
   const [selectedFormat, setSelectedFormat] = useState<TeamFormat | null>(null);
+  const [rankedFormat, setRankedFormat] = useState<'1v1' | '2v2'>(
+    save.rankedFormat === '2v2' ? '2v2' : '1v1',
+  );
+  const leagueProg = getLeagueProgress(save.trophies ?? 0);
 
   useEffect(() => {
     if (initialRoomCode) setRoomCode(initialRoomCode.toUpperCase());
@@ -310,36 +317,122 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
           </div>
         )}
 
-        {/* Step 1: Choose Format 1v1 / 2v2 / 3v3 / 4v4 */}
+        {/* Step 1: Featured Ranked Card + Format 1v1 / 2v2 / 3v3 / 4v4 */}
         {!selectedFormat ? (
-          <div className="grid grid-cols-2 gap-2.5">
-            {formats.map((fmt) => {
-              const onlineAllowed = isOnlineFormatAllowed(fmt, partySize);
-              return (
-                <button
-                  key={fmt}
-                  type="button"
-                  data-testid={`format-btn-${fmt}`}
-                  onClick={() => handleChooseFormat(fmt)}
-                  className="text-left p-3.5 rounded-2xl bg-gradient-to-b from-slate-800/95 to-slate-900 border-2 border-slate-600 hover:border-amber-400 border-b-4 border-b-slate-950 shadow-lg cursor-pointer transition flex flex-col gap-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-lg sm:text-xl font-black text-amber-300">
-                      {dict.online.formats[fmt].title}
-                    </span>
-                    {!onlineAllowed && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[10px] font-black text-amber-200">
-                        <Lock className="w-3 h-3" />
-                        {dict.online.customMatchBtn}
-                      </span>
-                    )}
+          <div className="flex flex-col gap-3">
+            {/* Featured Ranked Card (Gold-Purple Gradient) */}
+            <div
+              data-testid="online-ranked-card"
+              className="rounded-3xl bg-gradient-to-br from-amber-500/25 via-purple-700/75 to-indigo-950 border-[3px] border-amber-400 border-b-[6px] border-b-purple-950 p-3.5 sm:p-4 shadow-[0_0_28px_rgba(251,191,36,0.3)] flex flex-col gap-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow">
+                    <Crown className="w-5 h-5 stroke-[2.6]" />
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-300 font-semibold leading-snug">
-                    {dict.online.formats[fmt].subtitle}
-                  </p>
+                  <div>
+                    <div className="text-base sm:text-lg font-black uppercase tracking-wide text-amber-200 drop-shadow-[0_2px_0_rgba(15,23,42,0.85)]">
+                      {dict.online.rankedTitle}
+                    </div>
+                    <div className="text-[11px] font-extrabold text-purple-100 flex items-center gap-1.5">
+                      <span>{leagueProg.current.badgeIcon}</span>
+                      <span>{dict.leagues.names[leagueProg.current.id]}</span>
+                      <span className="text-amber-300 tabular-nums">
+                        · 🏆 {leagueProg.trophies}
+                        {leagueProg.next ? ` / ${leagueProg.next.minTrophies}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1v1 / 2v2 Format Switcher */}
+                <div className="flex items-center bg-slate-950/85 border border-amber-300/60 rounded-xl p-1 gap-1">
+                  {(['1v1', '2v2'] as const).map((fmt) => {
+                    const active = rankedFormat === fmt;
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        data-testid={`online-ranked-format-${fmt}`}
+                        onClick={() => setRankedFormat(fmt)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase cursor-pointer transition ${
+                          active
+                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {fmt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* League Progress Bar */}
+              <div className="h-2 w-full rounded-full bg-slate-950/90 border border-amber-300/40 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-yellow-300 via-amber-400 to-fuchsia-400 transition-all duration-300"
+                  style={{ width: `${leagueProg.progressPct}%` }}
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-amber-100">
+                  {dict.online.rankedRulesLine}
+                </span>
+                <button
+                  type="button"
+                  data-testid="online-play-ranked-btn"
+                  disabled={loading || !connected || !isOnlineFormatAllowed(rankedFormat, partySize)}
+                  onClick={() => {
+                    const valid = validateNick();
+                    if (!valid) return;
+                    if (!isOnlineFormatAllowed(rankedFormat, partySize)) {
+                      setLocalError(
+                        partySize === 2 && rankedFormat === '1v1'
+                          ? dict.online.party.locked1v1InParty2
+                          : dict.online.party.lockedMinSize,
+                      );
+                      return;
+                    }
+                    onStartRankedMatch?.(rankedFormat, valid);
+                  }}
+                  className="px-4 py-2 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-purple-600 border-2 border-yellow-100 border-b-4 border-b-purple-950 text-slate-950 font-black text-xs sm:text-sm uppercase tracking-wide shadow-xl cursor-pointer hover:brightness-110 active:translate-y-0.5 disabled:opacity-50 shrink-0"
+                >
+                  {dict.online.playRanked} ({rankedFormat})
                 </button>
-              );
-            })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {formats.map((fmt) => {
+                const onlineAllowed = isOnlineFormatAllowed(fmt, partySize);
+                return (
+                  <button
+                    key={fmt}
+                    type="button"
+                    data-testid={`format-btn-${fmt}`}
+                    onClick={() => handleChooseFormat(fmt)}
+                    className="text-left p-3.5 rounded-2xl bg-gradient-to-b from-slate-800/95 to-slate-900 border-2 border-slate-600 hover:border-amber-400 border-b-4 border-b-slate-950 shadow-lg cursor-pointer transition flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-lg sm:text-xl font-black text-amber-300">
+                        {dict.online.formats[fmt].title}
+                      </span>
+                      {!onlineAllowed && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[10px] font-black text-amber-200">
+                          <Lock className="w-3 h-3" />
+                          {dict.online.customMatchBtn}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-slate-300 font-semibold leading-snug">
+                      {dict.online.formats[fmt].subtitle}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : (
           /* Step 2: Choose Match Type (Online Match vs Custom Game) */
@@ -1079,11 +1172,19 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
           {room.isDualPlatform ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-1 rounded-xl bg-amber-400/20 border border-amber-400/60 text-xs font-black text-amber-300 uppercase">
+                <span
+                  className={`px-2.5 py-1 rounded-xl border text-xs font-black uppercase ${
+                    room.matchType === 'ranked'
+                      ? 'bg-gradient-to-r from-amber-500/30 to-purple-600/40 border-amber-400 text-amber-200'
+                      : 'bg-amber-400/20 border-amber-400/60 text-amber-300'
+                  }`}
+                >
                   {dict.online.formats[room.teamFormat].title} ·{' '}
-                  {room.matchType === 'online'
-                    ? dict.online.onlineMatchBtn
-                    : dict.online.customMatchBtn}
+                  {room.matchType === 'ranked'
+                    ? dict.online.rankedTitle
+                    : room.matchType === 'online'
+                      ? dict.online.onlineMatchBtn
+                      : dict.online.customMatchBtn}
                 </span>
                 <span className="text-[11px] font-bold text-slate-300 tabular-nums">
                   {room.players.length}/{room.maxPlayers}
@@ -1665,7 +1766,7 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
                 data-testid="host-start-btn"
                 disabled={
                   room.isDualPlatform
-                    ? room.matchType === 'online'
+                    ? room.matchType === 'online' || room.matchType === 'ranked'
                       ? !allOthersReady || realHumanCount < 2 || room.phase !== 'lobby'
                       : !allOthersReady || activeCount < 2 || room.phase !== 'lobby'
                     : !canStart
@@ -1704,18 +1805,26 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
               )}
             </div>
             {(startError ||
-              (room.matchType === 'online' && realHumanCount < 2) ||
-              (!canStart && !(room.isDualPlatform && room.matchType === 'online' && allOthersReady && realHumanCount >= 2))) && (
+              ((room.matchType === 'online' || room.matchType === 'ranked') && realHumanCount < 2) ||
+              (!canStart &&
+                !(
+                  room.isDualPlatform &&
+                  (room.matchType === 'online' || room.matchType === 'ranked') &&
+                  allOthersReady &&
+                  realHumanCount >= 2
+                ))) && (
               <span className="px-3 py-0.5 rounded-lg bg-slate-950/90 text-[11px] font-bold text-amber-200">
-                {room.matchType === 'online' && realHumanCount < 2
-                  ? waitElapsedSec < 15
-                    ? `${dict.online.waitingRealPlayers} (${Math.max(0, 15 - waitElapsedSec)}s)`
-                    : dict.online.startWithBots
-                  : activeCount < 2 && !(room.isDualPlatform && room.matchType === 'custom' && allOthersReady)
-                    ? dict.online.needPlayersHint
-                    : !allOthersReady
-                      ? dict.online.needReadyHint
-                      : startError}
+                {room.matchType === 'ranked' && realHumanCount < 2
+                  ? dict.online.rankedOnlyHumansHint
+                  : room.matchType === 'online' && realHumanCount < 2
+                    ? waitElapsedSec < 15
+                      ? `${dict.online.waitingRealPlayers} (${Math.max(0, 15 - waitElapsedSec)}s)`
+                      : dict.online.startWithBots
+                    : activeCount < 2 && !(room.isDualPlatform && room.matchType === 'custom' && allOthersReady)
+                      ? dict.online.needPlayersHint
+                      : !allOthersReady
+                        ? dict.online.needReadyHint
+                        : startError}
               </span>
             )}
           </div>

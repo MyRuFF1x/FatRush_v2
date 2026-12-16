@@ -42,6 +42,7 @@ export interface TranslationDict {
   modes: {
     endless: { name: string; desc: string };
     special: { name: string; desc: string };
+    ranked: { name: string; desc: string };
   };
   splash: {
     skip: string;
@@ -634,6 +635,10 @@ export interface TranslationDict {
   online: {
     playSolo: string;
     playOnline: string;
+    playRanked: string;
+    rankedTitle: string;
+    rankedRulesLine: string;
+    rankedOnlyHumansHint: string;
     nicknameTitle: string;
     nicknamePlaceholder: string;
     nicknameHint: string;
@@ -880,6 +885,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     modes: {
       endless: { name: 'Бесконечный', desc: 'Выживай без потолка веса, следи за энергией и бей рекорды' },
       special: { name: 'ОСОБОЕ ИСПЫТАНИЕ', desc: 'Уникальный челлендж дня с особыми правилами (+400 монет)' },
+      ranked: { name: '🏆 РЕЙТИНГ', desc: 'Соревновательные матчи 1v1 и 2v2 на кубки и лиги!' },
     },
     splash: {
       skip: 'Пропустить',
@@ -1854,6 +1860,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     online: {
       playSolo: 'ИГРАТЬ ОДНОМУ',
       playOnline: 'ИГРАТЬ ОНЛАЙН',
+      playRanked: '🏆 ИГРАТЬ В РЕЙТИНГ',
+      rankedTitle: '🏆 РЕЙТИНГ',
+      rankedRulesLine: 'Победа: +25 🏆 | MVP: +5 🏆 | Поражение: -15 🏆',
+      rankedOnlyHumansHint: 'Рейтинговый подбор: только реальные игроки',
       nicknameTitle: 'ТВОЙ НИКНЕЙМ',
       nicknamePlaceholder: 'Введи ник (2-16 симв.)',
       nicknameHint: 'Ник увидят друзья в лобби и над персонажем',
@@ -1972,7 +1982,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         modalTitle: '⚔️ ПРИГЛАШЕНИЕ В КОМАНДУ',
         acceptBtn: '✅ ПРИНЯТЬ',
         declineBtn: '❌ ОТКЛОНИТЬ',
-        mute5MinBtn: '🔕 ЗАГЛУШИТЬ НА 5 МИНУТ',
+        mute5MinBtn: 'Заглушить на 5 минут',
         modePrefix: 'Режим',
         defaultModeLabel: 'Командная битва 1v1–4v4',
         mutedToastPrefix: 'Приглашения заглушены на 5 минут от',
@@ -2160,6 +2170,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     modes: {
       endless: { name: 'Endless', desc: 'Grow endlessly without a weight cap and set records' },
       special: { name: 'SPECIAL CHALLENGE', desc: 'Unique daily challenge with custom rules (+400 coins)' },
+      ranked: { name: '🏆 RANKED', desc: 'Competitive 1v1 & 2v2 matches for trophies & leagues!' },
     },
     splash: {
       skip: 'Skip',
@@ -3134,6 +3145,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     online: {
       playSolo: 'PLAY SOLO',
       playOnline: 'PLAY ONLINE',
+      playRanked: '🏆 PLAY RANKED',
+      rankedTitle: '🏆 RANKED',
+      rankedRulesLine: 'Win: +25 🏆 | MVP: +5 🏆 | Loss: -15 🏆',
+      rankedOnlyHumansHint: 'Ranked queue: live players only',
       nicknameTitle: 'YOUR NICKNAME',
       nicknamePlaceholder: 'Enter nickname (2-16 chars)',
       nicknameHint: 'Friends will see this above your fighter',
@@ -3249,10 +3264,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         inviteBannerTitle: 'Party Invite!',
         locked1v1InParty2: 'Party of 2: 1v1 is only available in Custom Game',
         lockedMinSize: 'Your party size exceeds team slots for Online matchmaking',
-        modalTitle: '⚔️ TEAM INVITATION',
+        modalTitle: '⚔️ PARTY INVITATION',
         acceptBtn: '✅ ACCEPT',
         declineBtn: '❌ DECLINE',
-        mute5MinBtn: '🔕 MUTE FOR 5 MINUTES',
+        mute5MinBtn: 'Mute for 5 minutes',
         modePrefix: 'Mode',
         defaultModeLabel: 'Team Battle 1v1–4v4',
         mutedToastPrefix: 'Muted invites for 5 minutes from',
@@ -3440,6 +3455,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     modes: {
       endless: { name: 'Infinito', desc: 'Crece sin límite de peso y rompe récords' },
       special: { name: 'DESAFÍO ESPECIAL', desc: 'Reto diario único con reglas especiales (+400 monedas)' },
+      ranked: { name: '🏆 CLASIFICATORIA', desc: '¡Duelos 1v1 y 2v2 por trofeos y ligas!' },
     },
     splash: {
       skip: 'Saltar',
@@ -4414,6 +4430,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     online: {
       playSolo: 'JUGAR SOLO',
       playOnline: 'JUGAR ONLINE',
+      playRanked: '🏆 JUGAR CLASIFICATORIA',
+      rankedTitle: '🏆 CLASIFICATORIA',
+      rankedRulesLine: 'Victoria: +25 🏆 | MVP: +5 🏆 | Derrota: -15 🏆',
+      rankedOnlyHumansHint: 'Clasificatoria: solo jugadores reales',
       nicknameTitle: 'TU APODO',
       nicknamePlaceholder: 'Ingresa apodo (2-16 car.)',
       nicknameHint: 'Tus amigos lo verán sobre tu luchador',
@@ -4529,10 +4549,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         inviteBannerTitle: '¡Invitación a grupo!',
         locked1v1InParty2: 'Grupo de 2: 1v1 solo está disponible en Partida Privada',
         lockedMinSize: 'Tu grupo supera los cupos de equipo para Online',
-        modalTitle: '⚔️ INVITACIÓN AL EQUIPO',
+        modalTitle: '⚔️ INVITACIÓN DE GRUPO',
         acceptBtn: '✅ ACEPTAR',
         declineBtn: '❌ RECHAZAR',
-        mute5MinBtn: '🔕 SILENCIAR 5 MINUTOS',
+        mute5MinBtn: 'Silenciar por 5 minutos',
         modePrefix: 'Modo',
         defaultModeLabel: 'Batalla por Equipos 1v1–4v4',
         mutedToastPrefix: 'Invitaciones silenciadas 5 minutos de',

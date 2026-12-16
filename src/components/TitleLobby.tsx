@@ -83,6 +83,8 @@ interface TitleLobbyProps {
   onLeaveParty?: () => void;
   onOpenOwnProfile?: () => void;
   onStart: () => void;
+  onStartRanked?: () => void;
+  onSelectRankedFormat?: (format: '1v1' | '2v2') => void;
   onOpenOnline: () => void;
   onOpenWheel: () => void;
   onStartTutorial: () => void;
@@ -124,6 +126,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   onLeaveParty,
   onOpenOwnProfile,
   onStart,
+  onStartRanked,
+  onSelectRankedFormat,
   onOpenOnline,
   onOpenWheel,
   onStartTutorial,
@@ -136,6 +140,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
 }) => {
   const dict = TRANSLATIONS[save.language];
   const modes: GameMode[] = ['endless', 'special'];
+  const rankedFmt: '1v1' | '2v2' = save.rankedFormat === '2v2' ? '2v2' : '1v1';
   const [thumbsReady, setThumbsReady] = useState(false);
 
   useEffect(() => {
@@ -177,49 +182,47 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
     {
       key: 'characters',
       label: dict.characters,
-      icon: <User className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-violet-400 via-purple-500 to-indigo-700',
-      bottomBorder: 'border-b-indigo-950',
+      icon: <User className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-violet-400 via-purple-600 to-indigo-800',
+      bottomBorder: 'border-b-black/45',
     },
     {
       key: 'shop',
       label: dict.shop,
-      icon: <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-yellow-300 via-amber-400 to-orange-500',
-      bottomBorder: 'border-b-orange-800',
-      textColor: 'text-slate-950',
+      icon: <ShoppingBag className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-amber-400 via-orange-500 to-amber-700',
+      bottomBorder: 'border-b-black/45',
     },
     {
       key: 'cases',
       label: dict.casesModal.button,
-      icon: <Box className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-amber-300 via-orange-500 to-rose-600',
-      bottomBorder: 'border-b-rose-950',
+      icon: <Box className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-rose-400 via-orange-500 to-red-700',
+      bottomBorder: 'border-b-black/45',
       badgeCount: freeCasesCount > 0 ? freeCasesCount : undefined,
       badgeTone: 'emerald',
     },
     {
       key: 'maps',
       label: dict.maps,
-      icon: <MapIcon className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-emerald-300 via-emerald-500 to-teal-700',
-      bottomBorder: 'border-b-teal-950',
+      icon: <MapIcon className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-emerald-400 via-teal-500 to-emerald-800',
+      bottomBorder: 'border-b-black/45',
     },
     {
       key: 'clans',
       label: dict.clans.button,
-      icon: <Shield className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-orange-400 via-red-500 to-rose-700',
-      bottomBorder: 'border-b-rose-950',
+      icon: <Shield className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-orange-400 via-red-600 to-rose-800',
+      bottomBorder: 'border-b-black/45',
       badgeCount: clanInvitesCount,
     },
     {
       key: 'index',
       label: dict.indexAlbum.button,
-      icon: <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-[#00ff88] via-[#00d2ff] to-[#0099ff]',
-      bottomBorder: 'border-b-cyan-950',
-      textColor: 'text-slate-950',
+      icon: <BookOpen className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-cyan-400 via-sky-500 to-blue-700',
+      bottomBorder: 'border-b-black/45',
     },
   ];
 
@@ -227,51 +230,48 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
     {
       key: 'leaderboard',
       label: dict.leaderboard,
-      icon: <Trophy className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-sky-300 via-cyan-500 to-blue-700',
-      bottomBorder: 'border-b-blue-950',
+      icon: <Trophy className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-sky-400 via-blue-600 to-indigo-800',
+      bottomBorder: 'border-b-black/45',
     },
     {
       key: 'friends',
       label: dict.friendsBtn,
-      icon: <UserPlus className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-teal-300 via-cyan-400 to-indigo-600',
-      bottomBorder: 'border-b-indigo-950',
-      textColor: 'text-slate-950',
+      icon: <UserPlus className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-teal-400 via-cyan-600 to-sky-800',
+      bottomBorder: 'border-b-black/45',
       badgeCount: pendingFriendRequestsCount + unreadDmCount,
     },
     {
       key: 'quests',
       label: dict.quests,
-      icon: <Award className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-pink-400 via-rose-500 to-red-700',
-      bottomBorder: 'border-b-red-950',
+      icon: <Award className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-pink-400 via-rose-600 to-red-800',
+      bottomBorder: 'border-b-black/45',
     },
     {
       key: 'wheel',
       label: dict.wheel.button,
-      icon: <Gift className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-lime-300 via-emerald-400 to-teal-600',
-      bottomBorder: 'border-b-teal-950',
-      textColor: 'text-slate-950',
+      icon: <Gift className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-lime-400 via-emerald-500 to-green-700',
+      bottomBorder: 'border-b-black/45',
       badgeText: isFreeWheelReady ? 'FREE' : undefined,
       isWheel: true,
     },
     {
       key: 'calendar',
       label: dict.loginCalendar.button,
-      icon: <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-amber-200 via-yellow-400 to-amber-600',
-      bottomBorder: 'border-b-amber-900',
-      textColor: 'text-slate-950',
+      icon: <CalendarDays className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-yellow-400 via-amber-500 to-orange-700',
+      bottomBorder: 'border-b-black/45',
       badgeText: canClaimCalendar ? '!' : undefined,
     },
     {
       key: 'promo',
       label: dict.promo.lobbyBtn,
-      icon: <Ticket className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />,
-      gradient: 'from-fuchsia-400 via-purple-500 to-amber-500',
-      bottomBorder: 'border-b-purple-950',
+      icon: <Ticket className="w-10 h-10 stroke-[2.4]" />,
+      gradient: 'from-fuchsia-500 via-purple-600 to-amber-600',
+      bottomBorder: 'border-b-black/45',
     },
   ];
 
@@ -289,27 +289,23 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
           if (tile.isWheel) onOpenWheel();
           else onOpenModal(tile.key as LobbyModalKey);
         }}
-        className={`group relative sm:-skew-x-3 rounded-2xl bg-gradient-to-b ${tile.gradient} border-2 border-white/40 border-b-[4px] ${tile.bottomBorder} ${
-          tile.textColor ?? 'text-white'
-        } px-2 py-2 sm:px-3 sm:py-2 shadow-xl hover:-translate-y-0.5 active:translate-y-0.5 transition-all cursor-pointer flex items-center justify-center lg:justify-start gap-2 min-w-0 lg:w-[138px]`}
+        className={`group relative rounded-2xl bg-gradient-to-b ${tile.gradient} border-2 border-white/45 border-b-[5px] border-b-black/45 text-white px-2.5 py-2 shadow-xl hover:-translate-y-0.5 active:translate-y-0.5 transition-all cursor-pointer flex flex-col items-center justify-center gap-1 min-w-[104px] min-h-[96px]`}
       >
         {showBadge && (
           <span
-            className={`absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full border border-white text-[9px] font-black text-white shadow z-10 ${
-              isEmeraldBadge ? 'bg-emerald-500 animate-pulse text-slate-950' : 'bg-rose-600'
+            className={`absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-full border border-white text-[10px] font-black shadow z-10 ${
+              isEmeraldBadge ? 'bg-emerald-500 animate-pulse text-slate-950' : 'bg-rose-600 text-white'
             }`}
           >
             {tile.badgeText ?? tile.badgeCount}
           </span>
         )}
-        <div className="sm:skew-x-3 flex flex-col lg:flex-row items-center gap-1 lg:gap-2 min-w-0 w-full">
-          <div className="drop-shadow-sm transition-transform group-hover:scale-110 shrink-0">
-            {tile.icon}
-          </div>
-          <span className="font-black text-[10px] sm:text-[11px] uppercase tracking-wide leading-none truncate max-w-full drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]">
-            {tile.label}
-          </span>
+        <div className="drop-shadow-[0_3px_0_rgba(0,0,0,0.45)] transition-transform group-hover:scale-110 shrink-0">
+          {tile.icon}
         </div>
+        <span className="font-black text-[14px] uppercase tracking-tight leading-tight text-center truncate max-w-[96px] [text-shadow:0_2px_0_#000]">
+          {tile.label}
+        </span>
       </button>
     );
   };
@@ -521,7 +517,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             </div>
           </button>
 
-          {/* Compact Mode Selector */}
+          {/* Compact Mode Selector + Featured Ranked Card */}
           <div
             data-tutorial-id="modes"
             className="bg-slate-950/90 border-2 border-slate-600/70 border-b-4 border-b-slate-950 rounded-2xl p-2 flex flex-col gap-1.5 shadow-xl"
@@ -555,11 +551,86 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                 );
               })}
             </div>
-            <p className="text-[10px] sm:text-[11px] text-slate-200 px-1 font-semibold leading-snug line-clamp-2">
-              {save.selectedMode === 'special' && specialChallengeDesc
-                ? specialChallengeDesc
-                : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
-            </p>
+
+            {/* Prominent Gold-Purple Ranked Card */}
+            <div
+              role="button"
+              tabIndex={0}
+              data-testid="mode-btn-ranked"
+              onMouseEnter={playHoverSound}
+              onClick={() => onSelectMode('ranked')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectMode('ranked');
+                }
+              }}
+              className={`rounded-xl px-2.5 py-2 border-2 border-b-[4px] transition cursor-pointer flex flex-col gap-1.5 text-left ${
+                save.selectedMode === 'ranked'
+                  ? 'bg-gradient-to-br from-amber-400/35 via-purple-600/85 to-indigo-950 border-amber-300 border-b-purple-950 ring-2 ring-amber-200/80 shadow-[0_0_18px_rgba(251,191,36,0.4)]'
+                  : 'bg-gradient-to-br from-amber-500/18 via-purple-900/75 to-slate-950 border-amber-400/60 border-b-purple-950 hover:brightness-110'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="text-[11px] sm:text-xs font-black uppercase tracking-wide text-amber-200 truncate [text-shadow:0_1px_0_#000]">
+                    {dict.modes.ranked.name}
+                  </span>
+                </div>
+                <div
+                  className="flex items-center bg-slate-950/85 border border-amber-300/60 rounded-lg p-0.5 gap-0.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {(['1v1', '2v2'] as const).map((fmt) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      data-testid={`lobby-ranked-format-${fmt}`}
+                      onClick={() => {
+                        AudioEngine.playClick();
+                        onSelectMode('ranked');
+                        onSelectRankedFormat?.(fmt);
+                      }}
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase cursor-pointer transition ${
+                        rankedFmt === fmt
+                          ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {fmt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[10px] font-black">
+                <span className="text-purple-100 truncate">
+                  {leagueProg.current.badgeIcon} {dict.leagues.names[leagueProg.current.id]}
+                </span>
+                <span className="text-amber-300 tabular-nums shrink-0">
+                  🏆 {leagueProg.trophies}
+                  {leagueProg.next ? ` / ${leagueProg.next.minTrophies}` : ''}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-950/90 border border-amber-300/35 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-yellow-300 via-amber-400 to-fuchsia-400 transition-all duration-300"
+                  style={{ width: `${leagueProg.progressPct}%` }}
+                />
+              </div>
+              <div className="text-[9px] sm:text-[10px] font-extrabold text-amber-100/95 leading-tight">
+                {dict.online.rankedRulesLine}
+              </div>
+            </div>
+
+            {save.selectedMode !== 'ranked' && (
+              <p className="text-[10px] sm:text-[11px] text-slate-200 px-1 font-semibold leading-snug line-clamp-2">
+                {save.selectedMode === 'special' && specialChallengeDesc
+                  ? specialChallengeDesc
+                  : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
+              </p>
+            )}
             {(save.activeBoosters?.coinMult20 || save.activeBoosters?.startWeight15) && (
               <div className="flex flex-wrap items-center gap-1.5 px-1">
                 {save.activeBoosters.coinMult20 && (
@@ -698,8 +769,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
 
       {/* MIDDLE AREA: Left & Right Vertical Rails on lg+, leaving center unobstructed for 3D character */}
       <div className="flex-1 flex items-center justify-between gap-2 my-1.5 min-h-0">
-        {/* Left Navigation Rail (desktop) */}
-        <div className="pointer-events-auto hidden lg:flex flex-col gap-2">
+        {/* Left Navigation Grid (desktop 2x3 so enlarged 104x96 tiles fit cleanly without clipping) */}
+        <div className="pointer-events-auto hidden lg:grid grid-cols-2 gap-2">
           {leftTiles.map(renderTileButton)}
         </div>
 
@@ -768,16 +839,16 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
           )}
         </div>
 
-        {/* Right Navigation Rail (desktop) */}
-        <div className="pointer-events-auto hidden lg:flex flex-col gap-2">
+        {/* Right Navigation Grid (desktop 2x3) */}
+        <div className="pointer-events-auto hidden lg:grid grid-cols-2 gap-2">
           {rightTiles.map(renderTileButton)}
         </div>
       </div>
 
       {/* BOTTOM BAR */}
       <div className="flex flex-col gap-2">
-        {/* Mobile/Tablet compact nav grid */}
-        <div className="pointer-events-auto grid grid-cols-4 sm:grid-cols-6 gap-1.5 lg:hidden">
+        {/* Mobile/Tablet nav grid */}
+        <div className="pointer-events-auto grid grid-cols-3 sm:grid-cols-6 gap-1.5 lg:hidden">
           {[...leftTiles, ...rightTiles].map(renderTileButton)}
         </div>
 
@@ -870,13 +941,21 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-sky-300">
-                    {dict.shopLabels.selectedMapLabel}
+                  <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                    <span>{dict.shopLabels.selectedMapLabel}</span>
+                    {save.selectedMode === 'ranked' && (
+                      <span
+                        data-testid="selected-map-ranked-badge"
+                        className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-purple-600 text-white text-[9px] font-black uppercase"
+                      >
+                        {dict.online.rankedTitle} · {rankedFmt}
+                      </span>
+                    )}
                   </div>
                   <div className="font-black text-xs sm:text-sm text-white truncate">
                     {currentMapInfo.name}
                   </div>
-                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate max-w-[190px]">
+                  <div className="text-[10px] sm:text-[11px] font-bold text-amber-300 truncate max-w-[205px]">
                     {(dict.modes[save.selectedMode] ?? dict.modes.endless).name} · {currentMapInfo.mechanicName}
                   </div>
                 </div>
@@ -899,18 +978,34 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                data-start="true"
-                onMouseEnter={playHoverSound}
-                onClick={onStart}
-                className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-orange-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
-              >
-                <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
-                  <Play className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 fill-slate-950" />
-                  <span>{dict.online.playSolo}</span>
-                </span>
-              </button>
+              {save.selectedMode === 'ranked' ? (
+                <button
+                  type="button"
+                  data-testid="play-ranked-main-btn"
+                  data-start="true"
+                  onMouseEnter={playHoverSound}
+                  onClick={() => (onStartRanked ? onStartRanked() : onStart())}
+                  className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-purple-600 text-white font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-purple-950 shadow-[0_0_24px_rgba(251,191,36,0.45)] hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
+                >
+                  <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase [text-shadow:0_2px_0_#000]">
+                    <Crown className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 text-yellow-100" />
+                    <span>{dict.online.playRanked}</span>
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-start="true"
+                  onMouseEnter={playHoverSound}
+                  onClick={onStart}
+                  className="sm:-skew-x-3 py-3 sm:py-3.5 px-4 sm:px-7 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-sm sm:text-lg tracking-wide border-2 border-yellow-100 border-b-[6px] border-b-orange-900 shadow-2xl hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2 cursor-pointer transition"
+                >
+                  <span className="sm:skew-x-3 flex items-center gap-1.5 sm:gap-2 uppercase">
+                    <Play className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 fill-slate-950" />
+                    <span>{dict.online.playSolo}</span>
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         </div>

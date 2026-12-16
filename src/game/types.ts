@@ -11,11 +11,11 @@ export type GameState =
   | 'online_podium'
   | 'online_results';
 
-export type GameMode = 'endless' | 'special';
+export type GameMode = 'endless' | 'special' | 'ranked';
 
 export type TeamFormat = '1v1' | '2v2' | '3v3' | '4v4';
 
-export type MatchType = 'online' | 'custom';
+export type MatchType = 'online' | 'custom' | 'ranked';
 
 export type TeamMatchRule = 'time' | 'target_race' | 'survival';
 
@@ -600,6 +600,7 @@ export interface SaveData {
   selectedVictoryAnim: VictoryAnimId;
   selectedDefeatAnim: DefeatAnimId;
   selectedMode: GameMode;
+  rankedFormat?: '1v1' | '2v2';
   winStreak: number;
   language: Language;
   audio: AudioSettings;

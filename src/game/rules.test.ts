@@ -23,6 +23,7 @@ import {
   computeJunkReward,
   computeKnockbackImpulse,
   computeMatchCoinBreakdown,
+  computeOnlineTrophyDelta,
   computePlayerStats,
   computeShockwavePush,
   computeVeggieComboDamage,
@@ -67,6 +68,13 @@ import {
   registerQuotaManagedUnsub,
   resetFirestoreQuotaCooldownForTests,
 } from './FirebaseService';
+import {
+  addBotInFirestoreRoom,
+  findOrCreateOnlineFirestoreRoom,
+  leaveFirestoreRoom,
+  startMatchInFirestoreRoom,
+  subscribeFirestoreRoom,
+} from './FirestoreRooms';
 import {
   ACHIEVEMENTS,
   ARENA_COIN_RANGE,
@@ -1027,6 +1035,103 @@ test('Firestore quota error detection and cooldown circuit breaker detach listen
   resetFirestoreQuotaCooldownForTests();
   assert.equal(isFirestoreQuotaCooldownActive(), false);
 });
+
+test('Ranked mode persistence, translations, trophy rules, and casual-vs-ranked room isolation work cleanly', async () => {
+  const def = createDefaultSave('ru');
+  assert.equal(def.rankedFormat, '1v1');
+
+  const mergedRanked = mergeSaveData({
+    selectedMode: 'ranked',
+    rankedFormat: '2v2',
+  });
+  assert.equal(mergedRanked.selectedMode, 'ranked');
+  assert.equal(mergedRanked.rankedFormat, '2v2');
+
+  for (const lang of ['ru', 'en', 'es'] as const) {
+    assert.ok(TRANSLATIONS[lang].modes.ranked);
+    assert.ok(TRANSLATIONS[lang].online.playRanked);
+    assert.ok(TRANSLATIONS[lang].online.rankedTitle);
+    assert.ok(TRANSLATIONS[lang].online.rankedRulesLine);
+    assert.ok(TRANSLATIONS[lang].online.rankedOnlyHumansHint);
+    assert.ok(TRANSLATIONS[lang].online.party.modalTitle);
+    assert.ok(TRANSLATIONS[lang].online.party.acceptBtn);
+    assert.ok(TRANSLATIONS[lang].online.party.declineBtn);
+    assert.ok(TRANSLATIONS[lang].online.party.mute5MinBtn);
+  }
+
+  assert.equal(
+    computeOnlineTrophyDelta({ rankedEligible: true, won: true, isMvp: false, isDraw: false, currentTrophies: 300 }).delta,
+    25,
+  );
+  assert.equal(
+    computeOnlineTrophyDelta({ rankedEligible: true, won: true, isMvp: true, isDraw: false, currentTrophies: 300 }).delta,
+    30,
+  );
+  assert.equal(
+    computeOnlineTrophyDelta({ rankedEligible: true, won: false, isMvp: false, isDraw: false, currentTrophies: 300 }).delta,
+    -15,
+  );
+
+  // Casual and Ranked matchmaking pools must stay strictly isolated in room fallback
+  const casualRes = await findOrCreateOnlineFirestoreRoom({
+    player: {
+      nickname: 'CasualPlayer',
+      characterId: 'yura',
+      skinId: 'yura_fat',
+      trailId: 'dust',
+      petId: null,
+      cosmetics: {},
+      trophies: 120,
+      clanTag: null,
+    },
+    format: '1v1',
+    mapId: 'kitchen',
+    ranked: false,
+  });
+  assert.equal(casualRes.ok, true);
+  assert.equal(casualRes.snapshot?.matchType, 'online');
+
+  const rankedRes = await findOrCreateOnlineFirestoreRoom({
+    player: {
+      nickname: 'RankedPlayer',
+      characterId: 'svyatik',
+      skinId: 'svyatik_astro',
+      trailId: 'dust',
+      petId: null,
+      cosmetics: {},
+      trophies: 450,
+      clanTag: null,
+    },
+    format: '1v1',
+    mapId: 'kitchen',
+    ranked: true,
+  });
+  assert.equal(rankedRes.ok, true);
+  assert.equal(rankedRes.snapshot?.matchType, 'ranked');
+  assert.notEqual(rankedRes.code, casualRes.code);
+
+  // Ranked lobbies do not allow adding bots and cannot start with fewer than 2 human players
+  await addBotInFirestoreRoom(rankedRes.code!, rankedRes.playerId!);
+  let latestRankedPlayerCount = 0;
+  const unsubRanked = subscribeFirestoreRoom(
+    rankedRes.code!,
+    (payload) => {
+      if (payload) latestRankedPlayerCount = payload.snapshot.players.length;
+    },
+    () => {},
+    undefined,
+    true,
+  );
+  assert.equal(latestRankedPlayerCount, 1);
+  unsubRanked();
+
+  const soloStartAttempt = await startMatchInFirestoreRoom(rankedRes.code!, rankedRes.playerId!);
+  assert.equal(soloStartAttempt.ok, false);
+
+  await leaveFirestoreRoom(casualRes.code!, casualRes.playerId!);
+  await leaveFirestoreRoom(rankedRes.code!, rankedRes.playerId!);
+});
+
 
 
 
