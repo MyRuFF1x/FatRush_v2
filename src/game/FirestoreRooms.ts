@@ -1,25 +1,13 @@
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  query,
-  runTransaction,
-  setDoc,
-  Unsubscribe,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import {
-  ensureFirestoreReady,
-  getDb,
+  getRtdb,
   isFirebaseConfigured,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExhausted,
-  registerQuotaManagedUnsub,
+  rtdbGet,
+  rtdbOnDisconnect,
+  rtdbOnValue,
+  rtdbRef,
+  rtdbRemove,
+  rtdbSet,
+  rtdbUpdate,
 } from './FirebaseService';
 import {
   CHARACTER_ORDER,
@@ -62,7 +50,7 @@ import type {
 } from './types';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ROOM_STALE_MS = 10 * 60 * 1000;
+const ONLINE_OPEN_WINDOW_MS = 2 * 60 * 1000;
 const COUNTDOWN_DURATION_SEC = 3;
 const VOTING_DURATION_SEC = 7;
 
@@ -85,6 +73,7 @@ export interface FirestorePlayerLiveState {
   x: number;
   y: number;
   z: number;
+  rotY?: number;
   vx: number;
   vz: number;
   yaw: number;
@@ -246,6 +235,7 @@ function makeInitialLiveState(
     x,
     y: 0,
     z,
+    rotY: 0,
     vx: 0,
     vz: 0,
     yaw: 0,
@@ -420,7 +410,7 @@ function mergePlayerWithLiveState(
   const z = live?.z ?? p.z ?? 0;
   const vx = live?.vx ?? p.vx ?? 0;
   const vz = live?.vz ?? p.vz ?? 0;
-  const yaw = live?.yaw ?? p.yaw ?? 0;
+  const yaw = live?.rotY ?? live?.yaw ?? p.yaw ?? 0;
   const anim = live?.anim ?? p.anim ?? 'idle';
   const dashing = live?.dashing ?? p.dashing ?? false;
   const alive = live?.alive ?? p.alive ?? true;
@@ -765,6 +755,125 @@ function notifyLocalRoom(code: string): void {
   }
 }
 
+function toArraySafe<T>(raw: unknown): T[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter((v): v is T => v !== undefined && v !== null);
+  if (typeof raw === 'object') {
+    return Object.values(raw as Record<string, T>).filter(
+      (v): v is T => v !== undefined && v !== null,
+    );
+  }
+  return [];
+}
+
+function normalizeRtdbRoomDoc(raw: unknown): FirestoreRoomDoc | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<FirestoreRoomDoc>;
+  if (!r.code) return null;
+  const players = toArraySafe<FirestoreRoomPlayer>(r.players).map((p) => ({
+    ...p,
+    cosmetics: p.cosmetics ?? {},
+    activePowerUps: p.activePowerUps ?? {},
+  }));
+  const rawStates =
+    r.playerStates && typeof r.playerStates === 'object' ? r.playerStates : {};
+  const playerStates: Record<string, FirestorePlayerLiveState> = {};
+  for (const [k, st] of Object.entries(rawStates)) {
+    if (st && typeof st === 'object') {
+      playerStates[k] = {
+        ...st,
+        activePowerUps: st.activePowerUps ?? {},
+      };
+    }
+  }
+  const chat = toArraySafe<OnlineChatMessage>(r.chat);
+  const hostUnlockedMaps = toArraySafe<MapId>(r.hostUnlockedMaps);
+  const voting = r.voting
+    ? {
+        startedAt: r.voting.startedAt ?? Date.now(),
+        durationSec: r.voting.durationSec ?? VOTING_DURATION_SEC,
+        options: toArraySafe<OnlineVoteOption>(r.voting.options),
+        votes: r.voting.votes ?? {},
+        winningOptionId: r.voting.winningOptionId ?? null,
+      }
+    : null;
+  return {
+    code: String(r.code).toUpperCase(),
+    status: r.status ?? 'waiting',
+    hostId: r.hostId ?? '',
+    format: r.format ?? '1v1',
+    matchType: r.matchType ?? 'online',
+    mode: r.mode ?? 'team_battle',
+    mapId: r.mapId ?? 'kitchen',
+    ruleMode: r.ruleMode ?? 'time',
+    duration: r.duration ?? 180,
+    isDualPlatform: r.isDualPlatform ?? true,
+    maxPlayers: r.maxPlayers ?? 2,
+    phase: r.phase ?? 'lobby',
+    voting,
+    countdownStartedAt: r.countdownStartedAt ?? null,
+    matchStartedAt: r.matchStartedAt ?? null,
+    hostUnlockedMaps: hostUnlockedMaps.length > 0 ? hostUnlockedMaps : ['kitchen'],
+    players,
+    playerStates,
+    chat,
+    results: r.results ?? null,
+    createdAt: r.createdAt ?? Date.now(),
+    updatedAt: r.updatedAt ?? Date.now(),
+  };
+}
+
+function normalizeMatchPlayersMap(
+  raw: unknown,
+): Record<string, FirestorePlayerLiveState> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const out: Record<string, FirestorePlayerLiveState> = {};
+  for (const [k, val] of Object.entries(raw as Record<string, FirestorePlayerLiveState>)) {
+    if (val && typeof val === 'object') {
+      out[k] = {
+        ...val,
+        activePowerUps: val.activePowerUps ?? {},
+      };
+    }
+  }
+  return out;
+}
+
+async function syncRoomDisconnectHook(
+  code: string,
+  players: FirestoreRoomPlayer[],
+): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  try {
+    const rtdb = getRtdb();
+    const upper = code.toUpperCase();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const matchRef = rtdbRef(rtdb, `matches/${upper}`);
+    const humanCount = players.filter((p) => !p.isBot && !p.spectator).length;
+    if (humanCount <= 1) {
+      await rtdbOnDisconnect(roomRef).remove();
+      await rtdbOnDisconnect(matchRef).remove();
+    } else {
+      await rtdbOnDisconnect(roomRef).cancel();
+      await rtdbOnDisconnect(matchRef).cancel();
+    }
+  } catch {
+    // ignore disconnect registration errors in restricted runtimes
+  }
+}
+
+async function cancelRoomDisconnectHook(code: string): Promise<void> {
+  if (!isFirebaseConfigured()) return;
+  try {
+    const rtdb = getRtdb();
+    const upper = code.toUpperCase();
+    await rtdbOnDisconnect(rtdbRef(rtdb, `rooms/${upper}`)).cancel();
+    await rtdbOnDisconnect(rtdbRef(rtdb, `matches/${upper}`)).cancel();
+  } catch {
+    // ignore
+  }
+}
+
 export async function createFirestoreRoom(params: {
   host: RoomPlayerProfileInput;
   format: TeamFormat;
@@ -775,22 +884,30 @@ export async function createFirestoreRoom(params: {
   ruleMode?: TeamMatchRule;
   duration?: MatchDurationSec;
   isDualPlatform?: boolean;
-}): Promise<{ ok: boolean; code?: string; playerId?: string; snapshot?: OnlineRoomSnapshot; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  code?: string;
+  playerId?: string;
+  snapshot?: OnlineRoomSnapshot;
+  createdAt?: number;
+  error?: string;
+}> {
   try {
+    const isDualPlatform = params.isDualPlatform ?? true;
+    const format: TeamFormat = params.format ?? '1v1';
+    const maxPlayers = isDualPlatform ? TEAM_FORMAT_TEAM_SIZE[format] * 2 : 4;
+    const playerId = params.host.playerId || generatePlayerId();
+    const hostPlayer = createRoomPlayerRecord({
+      ...params.host,
+      id: playerId,
+      team: 'blue',
+      isHost: true,
+      isBot: false,
+      ready: true,
+      spectator: false,
+    });
+
     if (!isFirebaseConfigured()) {
-      const isDualPlatform = params.isDualPlatform ?? true;
-      const format: TeamFormat = params.format ?? '1v1';
-      const maxPlayers = isDualPlatform ? TEAM_FORMAT_TEAM_SIZE[format] * 2 : 4;
-      const playerId = params.host.playerId || generatePlayerId();
-      const hostPlayer = createRoomPlayerRecord({
-        ...params.host,
-        id: playerId,
-        team: 'blue',
-        isHost: true,
-        isBot: false,
-        ready: true,
-        spectator: false,
-      });
       let code = '';
       for (let i = 0; i < 8; i++) {
         const c = generateRoomCodeString();
@@ -826,30 +943,20 @@ export async function createFirestoreRoom(params: {
         updatedAt: now,
       });
       localRooms.set(code, roomDoc);
-      return { ok: true, code, playerId, snapshot: buildOnlineRoomSnapshot(roomDoc, now) };
+      return {
+        ok: true,
+        code,
+        playerId,
+        createdAt: now,
+        snapshot: buildOnlineRoomSnapshot(roomDoc, now),
+      };
     }
-    if (!(await ensureFirestoreReady())) {
-      return { ok: false, error: 'CONNECTION_FAILED' };
-    }
-    const db = getDb();
-    const isDualPlatform = params.isDualPlatform ?? true;
-    const format: TeamFormat = params.format ?? '1v1';
-    const maxPlayers = isDualPlatform ? TEAM_FORMAT_TEAM_SIZE[format] * 2 : 4;
-    const playerId = params.host.playerId || generatePlayerId();
-    const hostPlayer = createRoomPlayerRecord({
-      ...params.host,
-      id: playerId,
-      team: 'blue',
-      isHost: true,
-      isBot: false,
-      ready: true,
-      spectator: false,
-    });
 
+    const rtdb = getRtdb();
     let code = '';
     for (let attempt = 0; attempt < 8; attempt++) {
       const candidate = generateRoomCodeString();
-      const existing = await getDoc(doc(db, 'rooms', candidate));
+      const existing = await rtdbGet(rtdbRef(rtdb, `rooms/${candidate}`));
       if (!existing.exists()) {
         code = candidate;
         break;
@@ -887,15 +994,20 @@ export async function createFirestoreRoom(params: {
       updatedAt: now,
     });
 
-    await setDoc(doc(db, 'rooms', code), roomDoc);
+    const roomRef = rtdbRef(rtdb, `rooms/${code}`);
+    await rtdbSet(roomRef, roomDoc);
+    await rtdbOnDisconnect(roomRef).remove();
+    await rtdbOnDisconnect(rtdbRef(rtdb, `matches/${code}`)).remove();
+
     return {
       ok: true,
       code,
       playerId,
+      createdAt: now,
       snapshot: buildOnlineRoomSnapshot(roomDoc, now),
     };
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('createFirestoreRoom RTDB error:', err);
     return { ok: false, error: 'CONNECTION_FAILED' };
   }
 }
@@ -904,7 +1016,13 @@ export async function joinFirestoreRoom(params: {
   code: string;
   player: RoomPlayerProfileInput;
   asSpectator?: boolean;
-}): Promise<{ ok: boolean; code?: string; playerId?: string; snapshot?: OnlineRoomSnapshot; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  code?: string;
+  playerId?: string;
+  snapshot?: OnlineRoomSnapshot;
+  error?: string;
+}> {
   const cleanCode = params.code.trim().toUpperCase();
   if (cleanCode.length < 4) {
     return { ok: false, error: 'ROOM_NOT_FOUND' };
@@ -923,10 +1041,20 @@ export async function joinFirestoreRoom(params: {
         const updated = sanitizeForFirestore({ ...data, players, updatedAt: now });
         localRooms.set(cleanCode, updated);
         notifyLocalRoom(cleanCode);
-        return { ok: true, code: cleanCode, playerId, snapshot: buildOnlineRoomSnapshot(updated, now) };
+        return {
+          ok: true,
+          code: cleanCode,
+          playerId,
+          snapshot: buildOnlineRoomSnapshot(updated, now),
+        };
       }
-      if (data.phase !== 'lobby' && !params.asSpectator) return { ok: false, error: 'MATCH_IN_PROGRESS' };
-      if (!params.asSpectator && players.filter((p) => !p.spectator).length >= data.maxPlayers) {
+      if (data.phase !== 'lobby' && !params.asSpectator) {
+        return { ok: false, error: 'MATCH_IN_PROGRESS' };
+      }
+      if (
+        !params.asSpectator &&
+        players.filter((p) => !p.spectator).length >= data.maxPlayers
+      ) {
         return { ok: false, error: 'ROOM_FULL' };
       }
       const newPlayer = createRoomPlayerRecord({
@@ -941,101 +1069,104 @@ export async function joinFirestoreRoom(params: {
       const updated = sanitizeForFirestore({
         ...data,
         players: [...players, newPlayer],
-        playerStates: { ...(data.playerStates ?? {}), [playerId]: makeInitialLiveState(0, 0, newPlayer.passiveShieldActive) },
+        playerStates: {
+          ...(data.playerStates ?? {}),
+          [playerId]: makeInitialLiveState(0, 0, newPlayer.passiveShieldActive),
+        },
         updatedAt: now,
       });
       localRooms.set(cleanCode, updated);
       notifyLocalRoom(cleanCode);
-      return { ok: true, code: cleanCode, playerId, snapshot: buildOnlineRoomSnapshot(updated, now) };
-    }
-    if (!(await ensureFirestoreReady())) {
-      return { ok: false, error: 'CONNECTION_FAILED' };
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', cleanCode);
-    const playerId = params.player.playerId || generatePlayerId();
-
-    const txResult = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) {
-        return { ok: false as const, error: 'ROOM_NOT_FOUND' };
-      }
-
-      const data = snap.data() as FirestoreRoomDoc;
-      const now = Date.now();
-      const players: FirestoreRoomPlayer[] = Array.isArray(data.players) ? [...data.players] : [];
-      const activePlayers = players.filter((p) => !p.spectator);
-
-      // Rejoin if same playerId already in room
-      const existingIdx = players.findIndex((p) => p.id === playerId);
-      if (existingIdx >= 0) {
-        players[existingIdx] = {
-          ...players[existingIdx],
-          connected: true,
-        };
-        const updated: FirestoreRoomDoc = sanitizeForFirestore({
-          ...data,
-          players,
-          updatedAt: now,
-        });
-        tx.update(roomRef, { players: updated.players, updatedAt: now });
-        return {
-          ok: true as const,
-          code: cleanCode,
-          playerId,
-          snapshot: buildOnlineRoomSnapshot(updated, now),
-        };
-      }
-
-      if (data.phase !== 'lobby' && !params.asSpectator) {
-        return { ok: false as const, error: 'MATCH_IN_PROGRESS' };
-      }
-
-      if (!params.asSpectator && activePlayers.length >= data.maxPlayers) {
-        return { ok: false as const, error: 'ROOM_FULL' };
-      }
-
-      const team = pickBalancedTeam(players);
-      const newPlayer = createRoomPlayerRecord({
-        ...params.player,
-        id: playerId,
-        team,
-        isHost: false,
-        isBot: false,
-        ready: false,
-        spectator: Boolean(params.asSpectator),
-      });
-
-      const nextPlayers = [...players, newPlayer];
-      const nextStates: Record<string, FirestorePlayerLiveState> = {
-        ...(data.playerStates ?? {}),
-        [playerId]: makeInitialLiveState(0, 0, newPlayer.passiveShieldActive),
-      };
-
-      const updated: FirestoreRoomDoc = sanitizeForFirestore({
-        ...data,
-        players: nextPlayers,
-        playerStates: nextStates,
-        updatedAt: now,
-      });
-
-      tx.update(roomRef, {
-        players: updated.players,
-        [`playerStates.${playerId}`]: updated.playerStates[playerId],
-        updatedAt: now,
-      });
-
       return {
-        ok: true as const,
+        ok: true,
         code: cleanCode,
         playerId,
         snapshot: buildOnlineRoomSnapshot(updated, now),
       };
+    }
+
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${cleanCode}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) {
+      return { ok: false, error: 'ROOM_NOT_FOUND' };
+    }
+
+    const playerId = params.player.playerId || generatePlayerId();
+    const now = Date.now();
+    const players: FirestoreRoomPlayer[] = [...data.players];
+    const activePlayers = players.filter((p) => !p.spectator);
+
+    const existingIdx = players.findIndex((p) => p.id === playerId);
+    if (existingIdx >= 0) {
+      players[existingIdx] = {
+        ...players[existingIdx],
+        connected: true,
+      };
+      const updated: FirestoreRoomDoc = sanitizeForFirestore({
+        ...data,
+        players,
+        updatedAt: now,
+      });
+      await rtdbUpdate(roomRef, { players: updated.players, updatedAt: now });
+      await syncRoomDisconnectHook(cleanCode, updated.players);
+      return {
+        ok: true,
+        code: cleanCode,
+        playerId,
+        snapshot: buildOnlineRoomSnapshot(updated, now),
+      };
+    }
+
+    if (data.phase !== 'lobby' && !params.asSpectator) {
+      return { ok: false, error: 'MATCH_IN_PROGRESS' };
+    }
+
+    if (!params.asSpectator && activePlayers.length >= data.maxPlayers) {
+      return { ok: false, error: 'ROOM_FULL' };
+    }
+
+    const team = pickBalancedTeam(players);
+    const newPlayer = createRoomPlayerRecord({
+      ...params.player,
+      id: playerId,
+      team,
+      isHost: false,
+      isBot: false,
+      ready: false,
+      spectator: Boolean(params.asSpectator),
     });
 
-    return txResult;
+    const nextPlayers = [...players, newPlayer];
+    const nextLive = makeInitialLiveState(0, 0, newPlayer.passiveShieldActive);
+    const nextStates: Record<string, FirestorePlayerLiveState> = {
+      ...(data.playerStates ?? {}),
+      [playerId]: nextLive,
+    };
+
+    const updated: FirestoreRoomDoc = sanitizeForFirestore({
+      ...data,
+      players: nextPlayers,
+      playerStates: nextStates,
+      updatedAt: now,
+    });
+
+    await rtdbUpdate(roomRef, {
+      players: updated.players,
+      [`playerStates/${playerId}`]: updated.playerStates[playerId],
+      updatedAt: now,
+    });
+    await syncRoomDisconnectHook(cleanCode, nextPlayers);
+
+    return {
+      ok: true,
+      code: cleanCode,
+      playerId,
+      snapshot: buildOnlineRoomSnapshot(updated, now),
+    };
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('joinFirestoreRoom RTDB error:', err);
     return { ok: false, error: 'CONNECTION_FAILED' };
   }
 }
@@ -1045,9 +1176,30 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
   format: TeamFormat;
   mapId?: MapId;
   hostUnlockedMaps?: MapId[];
-}): Promise<{ ok: boolean; code?: string; playerId?: string; snapshot?: OnlineRoomSnapshot; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  code?: string;
+  playerId?: string;
+  snapshot?: OnlineRoomSnapshot;
+  error?: string;
+}> {
   try {
     if (!isFirebaseConfigured()) {
+      const now = Date.now();
+      const candidates: FirestoreRoomDoc[] = [];
+      for (const d of localRooms.values()) {
+        if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
+        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
+        const activeCount = (d.players ?? []).filter((p) => !p.spectator).length;
+        if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
+        candidates.push(d);
+      }
+      candidates.sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+      for (const c of candidates) {
+        const joined = await joinFirestoreRoom({ code: c.code, player: params.player });
+        if (joined.ok) return joined;
+      }
       return await createFirestoreRoom({
         host: params.player,
         format: params.format,
@@ -1060,27 +1212,29 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
         isDualPlatform: true,
       });
     }
-    if (!(await ensureFirestoreReady())) {
-      return { ok: false, error: 'CONNECTION_FAILED' };
-    }
-    const db = getDb();
-    // Single-field query so no composite Firestore index is required on manual projects
-    const q = query(collection(db, 'rooms'), where('status', '==', 'waiting'), limit(30));
-    const snap = await getDocs(q);
+
+    const rtdb = getRtdb();
+    const roomsSnap = await rtdbGet(rtdbRef(rtdb, 'rooms'));
     const now = Date.now();
-
     const candidates: FirestoreRoomDoc[] = [];
-    snap.forEach((docSnap) => {
-      const d = docSnap.data() as FirestoreRoomDoc;
-      if (!d || d.status !== 'waiting' || d.phase !== 'lobby') return;
-      if (d.matchType !== 'online' || d.format !== params.format) return;
-      if (now - (d.updatedAt ?? d.createdAt ?? 0) > ROOM_STALE_MS) return;
-      const activeCount = (d.players ?? []).filter((p) => !p.spectator).length;
-      if (activeCount <= 0 || activeCount >= d.maxPlayers) return;
-      candidates.push(d);
-    });
 
-    candidates.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    if (roomsSnap.exists()) {
+      const allRooms = roomsSnap.val() as Record<string, unknown>;
+      for (const raw of Object.values(allRooms)) {
+        const d = normalizeRtdbRoomDoc(raw);
+        if (!d || d.status !== 'waiting' || d.phase !== 'lobby') continue;
+        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
+        const activeCount = d.players.filter((p) => !p.spectator).length;
+        if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
+        candidates.push(d);
+      }
+    }
+
+    // Oldest open room first so simultaneous matchmakers converge deterministically
+    candidates.sort(
+      (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.code.localeCompare(b.code),
+    );
 
     for (const candidate of candidates) {
       const joined = await joinFirestoreRoom({
@@ -1104,8 +1258,125 @@ export async function findOrCreateOnlineFirestoreRoom(params: {
       isDualPlatform: true,
     });
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('findOrCreateOnlineFirestoreRoom RTDB error:', err);
     return { ok: false, error: 'CONNECTION_FAILED' };
+  }
+}
+
+export async function findEarlierOnlineRoomAndMigrate(params: {
+  currentCode: string;
+  currentCreatedAt: number;
+  format: TeamFormat;
+  player: RoomPlayerProfileInput;
+}): Promise<{
+  migrated: boolean;
+  code?: string;
+  playerId?: string;
+  snapshot?: OnlineRoomSnapshot;
+}> {
+  const upperCurrent = params.currentCode.trim().toUpperCase();
+  if (!upperCurrent) return { migrated: false };
+  try {
+    const now = Date.now();
+    if (!isFirebaseConfigured()) {
+      const myDoc = localRooms.get(upperCurrent);
+      if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== 'online') {
+        return { migrated: false };
+      }
+      const myHumans = (myDoc.players ?? []).filter((p) => !p.isBot && !p.spectator).length;
+      if (myHumans > 1) return { migrated: false };
+
+      const candidates: FirestoreRoomDoc[] = [];
+      for (const d of localRooms.values()) {
+        if (d.code === upperCurrent) continue;
+        if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
+        if (d.matchType !== 'online' || d.format !== params.format) continue;
+        if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
+        const isEarlier =
+          (d.createdAt ?? 0) < params.currentCreatedAt ||
+          ((d.createdAt ?? 0) === params.currentCreatedAt && d.code < upperCurrent);
+        if (!isEarlier) continue;
+        const activeCount = (d.players ?? []).filter((p) => !p.spectator).length;
+        if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
+        candidates.push(d);
+      }
+      candidates.sort(
+        (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.code.localeCompare(b.code),
+      );
+      for (const candidate of candidates) {
+        const joined = await joinFirestoreRoom({
+          code: candidate.code,
+          player: params.player,
+        });
+        if (joined.ok && joined.code && joined.playerId && joined.snapshot) {
+          localRooms.delete(upperCurrent);
+          notifyLocalRoom(upperCurrent);
+          return {
+            migrated: true,
+            code: joined.code,
+            playerId: joined.playerId,
+            snapshot: joined.snapshot,
+          };
+        }
+      }
+      return { migrated: false };
+    }
+
+    const rtdb = getRtdb();
+    const mySnap = await rtdbGet(rtdbRef(rtdb, `rooms/${upperCurrent}`));
+    const myDoc = normalizeRtdbRoomDoc(mySnap.val());
+    if (!myDoc || myDoc.phase !== 'lobby' || myDoc.matchType !== 'online') {
+      return { migrated: false };
+    }
+    const myHumans = myDoc.players.filter((p) => !p.isBot && !p.spectator).length;
+    if (myHumans > 1) return { migrated: false };
+
+    const roomsSnap = await rtdbGet(rtdbRef(rtdb, 'rooms'));
+    if (!roomsSnap.exists()) return { migrated: false };
+
+    const candidates: FirestoreRoomDoc[] = [];
+    const allRooms = roomsSnap.val() as Record<string, unknown>;
+    for (const raw of Object.values(allRooms)) {
+      const d = normalizeRtdbRoomDoc(raw);
+      if (!d || d.code === upperCurrent) continue;
+      if (d.status !== 'waiting' || d.phase !== 'lobby') continue;
+      if (d.matchType !== 'online' || d.format !== params.format) continue;
+      if (now - (d.createdAt ?? 0) > ONLINE_OPEN_WINDOW_MS) continue;
+      const isEarlier =
+        (d.createdAt ?? 0) < params.currentCreatedAt ||
+        ((d.createdAt ?? 0) === params.currentCreatedAt && d.code < upperCurrent);
+      if (!isEarlier) continue;
+      const activeCount = d.players.filter((p) => !p.spectator).length;
+      if (activeCount <= 0 || activeCount >= d.maxPlayers) continue;
+      candidates.push(d);
+    }
+
+    candidates.sort(
+      (a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.code.localeCompare(b.code),
+    );
+
+    for (const candidate of candidates) {
+      const joined = await joinFirestoreRoom({
+        code: candidate.code,
+        player: params.player,
+      });
+      if (joined.ok && joined.code && joined.playerId && joined.snapshot) {
+        await cancelRoomDisconnectHook(upperCurrent);
+        await rtdbRemove(rtdbRef(rtdb, `rooms/${upperCurrent}`)).catch(() => {});
+        await rtdbRemove(rtdbRef(rtdb, `matches/${upperCurrent}`)).catch(() => {});
+        return {
+          migrated: true,
+          code: joined.code,
+          playerId: joined.playerId,
+          snapshot: joined.snapshot,
+        };
+      }
+    }
+
+    return { migrated: false };
+  } catch (err) {
+    console.error('findEarlierOnlineRoomAndMigrate error:', err);
+    return { migrated: false };
   }
 }
 
@@ -1114,9 +1385,9 @@ export function subscribeFirestoreRoom(
   onUpdate: (data: { doc: FirestoreRoomDoc; snapshot: OnlineRoomSnapshot }) => void,
   onMissing: () => void,
   onError?: (err: unknown) => void,
-): Unsubscribe {
+): () => void {
+  const upper = code.trim().toUpperCase();
   if (!isFirebaseConfigured()) {
-    const upper = code.trim().toUpperCase();
     const sub = { onUpdate, onMissing };
     const set = localRoomSubs.get(upper) ?? new Set();
     set.add(sub);
@@ -1132,31 +1403,70 @@ export function subscribeFirestoreRoom(
       }
     };
   }
-  if (isFirestoreQuotaCooldownActive()) {
-    onError?.(new Error('QUOTA_EXCEEDED'));
-    return () => {};
-  }
-  const db = getDb();
-  const roomRef = doc(db, 'rooms', code.trim().toUpperCase());
-  const rawUnsub = onSnapshot(
+
+  const rtdb = getRtdb();
+  const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+  const matchPlayersRef = rtdbRef(rtdb, `matches/${upper}/players`);
+
+  let latestRoomDoc: FirestoreRoomDoc | null = null;
+  let latestMatchPlayers: Record<string, FirestorePlayerLiveState> | null = null;
+  let unsubscribed = false;
+
+  const emitMerged = () => {
+    if (unsubscribed || !latestRoomDoc) return;
+    const mergedDoc: FirestoreRoomDoc = latestMatchPlayers
+      ? {
+          ...latestRoomDoc,
+          playerStates: {
+            ...latestRoomDoc.playerStates,
+            ...latestMatchPlayers,
+          },
+        }
+      : latestRoomDoc;
+    onUpdate({
+      doc: mergedDoc,
+      snapshot: buildOnlineRoomSnapshot(mergedDoc),
+    });
+  };
+
+  const unsubRoom = rtdbOnValue(
     roomRef,
     (snap) => {
+      if (unsubscribed) return;
       if (!snap.exists()) {
         onMissing();
         return;
       }
-      const docData = snap.data() as FirestoreRoomDoc;
-      onUpdate({
-        doc: docData,
-        snapshot: buildOnlineRoomSnapshot(docData),
-      });
+      const docData = normalizeRtdbRoomDoc(snap.val());
+      if (!docData) {
+        onMissing();
+        return;
+      }
+      latestRoomDoc = docData;
+      emitMerged();
     },
     (err) => {
-      markFirestoreQuotaExhausted(err);
-      onError?.(err);
+      if (!unsubscribed) onError?.(err);
     },
   );
-  return registerQuotaManagedUnsub(rawUnsub);
+
+  const unsubMatch = rtdbOnValue(
+    matchPlayersRef,
+    (snap) => {
+      if (unsubscribed) return;
+      latestMatchPlayers = snap.exists() ? normalizeMatchPlayersMap(snap.val()) : null;
+      emitMerged();
+    },
+    () => {
+      // ignore transient match branch listener error
+    },
+  );
+
+  return () => {
+    unsubscribed = true;
+    unsubRoom();
+    unsubMatch();
+  };
 }
 
 export async function setReadyInFirestoreRoom(
@@ -1165,26 +1475,30 @@ export async function setReadyInFirestoreRoom(
   ready: boolean,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.phase !== 'lobby') return;
-      localRooms.set(upper, sanitizeForFirestore({ ...data, players: data.players.map((p) => (p.id === playerId ? { ...p, ready } : p)), updatedAt: Date.now() }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          players: data.players.map((p) => (p.id === playerId ? { ...p, ready } : p)),
+          updatedAt: Date.now(),
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.phase !== 'lobby') return;
-      const players = data.players.map((p) => (p.id === playerId ? { ...p, ready } : p));
-      tx.update(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
-    });
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.phase !== 'lobby') return;
+    const players = data.players.map((p) => (p.id === playerId ? { ...p, ready } : p));
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
   } catch (err) {
-    console.error('setReadyInFirestoreRoom error:', err);
+    console.error('setReadyInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1206,44 +1520,42 @@ export async function updatePlayerInFirestoreRoom(
   }>,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.phase !== 'lobby') return;
       const players = data.players.map((p) => {
         if (p.id !== playerId) return p;
         const nextChar = patch.characterId ?? p.characterId;
         const nextPassive = patch.passiveUnlocked ?? p.passiveUnlocked;
-        const passiveShieldActive = getEffectiveFighterPassives(nextChar, nextPassive).autoShieldCooldownSec > 0;
+        const passiveShieldActive =
+          getEffectiveFighterPassives(nextChar, nextPassive).autoShieldCooldownSec > 0;
         return { ...p, ...patch, passiveShieldActive };
       });
       localRooms.set(upper, sanitizeForFirestore({ ...data, players, updatedAt: Date.now() }));
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.phase !== 'lobby') return;
-      const players = data.players.map((p) => {
-        if (p.id !== playerId) return p;
-        const nextChar = patch.characterId ?? p.characterId;
-        const nextPassive = patch.passiveUnlocked ?? p.passiveUnlocked;
-        const passiveShieldActive =
-          getEffectiveFighterPassives(nextChar, nextPassive).autoShieldCooldownSec > 0;
-        return {
-          ...p,
-          ...patch,
-          passiveShieldActive,
-        };
-      });
-      tx.update(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.phase !== 'lobby') return;
+    const players = data.players.map((p) => {
+      if (p.id !== playerId) return p;
+      const nextChar = patch.characterId ?? p.characterId;
+      const nextPassive = patch.passiveUnlocked ?? p.passiveUnlocked;
+      const passiveShieldActive =
+        getEffectiveFighterPassives(nextChar, nextPassive).autoShieldCooldownSec > 0;
+      return {
+        ...p,
+        ...patch,
+        passiveShieldActive,
+      };
     });
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
   } catch (err) {
-    console.error('updatePlayerInFirestoreRoom error:', err);
+    console.error('updatePlayerInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1260,36 +1572,10 @@ export async function updateSettingsInFirestoreRoom(
   }>,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
-      const updates: Partial<FirestoreRoomDoc> = { updatedAt: Date.now() };
-      if (patch.hostUnlockedMaps) updates.hostUnlockedMaps = patch.hostUnlockedMaps;
-      if (patch.mapId) updates.mapId = patch.mapId;
-      if (patch.mode && !data.isDualPlatform) {
-        updates.mode = patch.mode;
-        if (patch.mode === 'team_battle') {
-          updates.players = data.players.map((p, idx) => ({ ...p, team: idx % 2 === 0 ? 'blue' : 'red' }));
-        }
-      }
-      if (patch.ruleMode && data.isDualPlatform) updates.ruleMode = patch.ruleMode;
-      if (patch.duration && data.isDualPlatform) updates.duration = patch.duration;
-      if (patch.format && data.isDualPlatform) {
-        updates.format = patch.format;
-        updates.maxPlayers = TEAM_FORMAT_TEAM_SIZE[patch.format] * 2;
-      }
-      localRooms.set(upper, sanitizeForFirestore({ ...data, ...updates }));
-      notifyLocalRoom(upper);
-      return;
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId || data.phase !== 'lobby') return;
       const updates: Partial<FirestoreRoomDoc> = { updatedAt: Date.now() };
       if (patch.hostUnlockedMaps) updates.hostUnlockedMaps = patch.hostUnlockedMaps;
       if (patch.mapId) updates.mapId = patch.mapId;
@@ -1308,10 +1594,36 @@ export async function updateSettingsInFirestoreRoom(
         updates.format = patch.format;
         updates.maxPlayers = TEAM_FORMAT_TEAM_SIZE[patch.format] * 2;
       }
-      tx.update(roomRef, sanitizeForFirestore(updates));
-    });
+      localRooms.set(upper, sanitizeForFirestore({ ...data, ...updates }));
+      notifyLocalRoom(upper);
+      return;
+    }
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+    const updates: Partial<FirestoreRoomDoc> = { updatedAt: Date.now() };
+    if (patch.hostUnlockedMaps) updates.hostUnlockedMaps = patch.hostUnlockedMaps;
+    if (patch.mapId) updates.mapId = patch.mapId;
+    if (patch.mode && !data.isDualPlatform) {
+      updates.mode = patch.mode;
+      if (patch.mode === 'team_battle') {
+        updates.players = data.players.map((p, idx) => ({
+          ...p,
+          team: idx % 2 === 0 ? 'blue' : 'red',
+        }));
+      }
+    }
+    if (patch.ruleMode && data.isDualPlatform) updates.ruleMode = patch.ruleMode;
+    if (patch.duration && data.isDualPlatform) updates.duration = patch.duration;
+    if (patch.format && data.isDualPlatform) {
+      updates.format = patch.format;
+      updates.maxPlayers = TEAM_FORMAT_TEAM_SIZE[patch.format] * 2;
+    }
+    await rtdbUpdate(roomRef, sanitizeForFirestore(updates));
   } catch (err) {
-    console.error('updateSettingsInFirestoreRoom error:', err);
+    console.error('updateSettingsInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1322,8 +1634,8 @@ export async function assignTeamInFirestoreRoom(
   team: TeamId,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
       const players = data.players.map((p) => ({ ...p }));
@@ -1331,8 +1643,13 @@ export async function assignTeamInFirestoreRoom(
       if (!target || target.team === team) return;
       if (data.isDualPlatform) {
         const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
-        if (players.filter((p) => !p.spectator && p.team === team && p.id !== targetPlayerId).length >= cap) {
-          const swap = [...players].reverse().find((p) => !p.spectator && p.team === team && p.id !== targetPlayerId);
+        if (
+          players.filter((p) => !p.spectator && p.team === team && p.id !== targetPlayerId)
+            .length >= cap
+        ) {
+          const swap = [...players]
+            .reverse()
+            .find((p) => !p.spectator && p.team === team && p.id !== targetPlayerId);
           if (!swap) return;
           swap.team = target.team;
         }
@@ -1342,35 +1659,32 @@ export async function assignTeamInFirestoreRoom(
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId || data.phase !== 'lobby') return;
-      const players = data.players.map((p) => ({ ...p }));
-      const target = players.find((p) => p.id === targetPlayerId);
-      if (!target || target.team === team) return;
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+    const players = data.players.map((p) => ({ ...p }));
+    const target = players.find((p) => p.id === targetPlayerId);
+    if (!target || target.team === team) return;
 
-      if (data.isDualPlatform) {
-        const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
-        const targetCount = players.filter(
-          (p) => !p.spectator && p.team === team && p.id !== targetPlayerId,
-        ).length;
-        if (targetCount >= cap) {
-          const swap = [...players]
-            .reverse()
-            .find((p) => !p.spectator && p.team === team && p.id !== targetPlayerId);
-          if (!swap) return;
-          swap.team = target.team;
-        }
+    if (data.isDualPlatform) {
+      const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
+      const targetCount = players.filter(
+        (p) => !p.spectator && p.team === team && p.id !== targetPlayerId,
+      ).length;
+      if (targetCount >= cap) {
+        const swap = [...players]
+          .reverse()
+          .find((p) => !p.spectator && p.team === team && p.id !== targetPlayerId);
+        if (!swap) return;
+        swap.team = target.team;
       }
-      target.team = team;
-      tx.update(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
-    });
+    }
+    target.team = team;
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
   } catch (err) {
-    console.error('assignTeamInFirestoreRoom error:', err);
+    console.error('assignTeamInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1380,33 +1694,11 @@ export async function addBotInFirestoreRoom(
   preferredTeam?: TeamId,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
       if (data.players.filter((p) => !p.spectator).length >= data.maxPlayers) return;
-      const cap = data.isDualPlatform ? TEAM_FORMAT_TEAM_SIZE[data.format] : Math.ceil(data.maxPlayers / 2);
-      const blueCount = data.players.filter((p) => !p.spectator && p.team === 'blue').length;
-      const redCount = data.players.filter((p) => !p.spectator && p.team === 'red').length;
-      let team: TeamId = redCount <= blueCount ? 'red' : 'blue';
-      if (preferredTeam === 'blue' && blueCount < cap) team = 'blue';
-      else if (preferredTeam === 'red' && redCount < cap) team = 'red';
-      const bot = createBotRoomPlayer(data.players, team);
-      const live = makeInitialLiveState(0, 0, bot.passiveShieldActive);
-      localRooms.set(upper, sanitizeForFirestore({ ...data, players: [...data.players, bot], playerStates: { ...(data.playerStates ?? {}), [bot.id]: live }, updatedAt: Date.now() }));
-      notifyLocalRoom(upper);
-      return;
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId || data.phase !== 'lobby') return;
-      const activeCount = data.players.filter((p) => !p.spectator).length;
-      if (activeCount >= data.maxPlayers) return;
-
       const cap = data.isDualPlatform
         ? TEAM_FORMAT_TEAM_SIZE[data.format]
         : Math.ceil(data.maxPlayers / 2);
@@ -1415,21 +1707,50 @@ export async function addBotInFirestoreRoom(
       let team: TeamId = redCount <= blueCount ? 'red' : 'blue';
       if (preferredTeam === 'blue' && blueCount < cap) team = 'blue';
       else if (preferredTeam === 'red' && redCount < cap) team = 'red';
-
       const bot = createBotRoomPlayer(data.players, team);
-      const nextPlayers = [...data.players, bot];
       const live = makeInitialLiveState(0, 0, bot.passiveShieldActive);
-      tx.update(
-        roomRef,
+      localRooms.set(
+        upper,
         sanitizeForFirestore({
-          players: nextPlayers,
-          [`playerStates.${bot.id}`]: live,
+          ...data,
+          players: [...data.players, bot],
+          playerStates: { ...(data.playerStates ?? {}), [bot.id]: live },
           updatedAt: Date.now(),
         }),
       );
-    });
+      notifyLocalRoom(upper);
+      return;
+    }
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+    const activeCount = data.players.filter((p) => !p.spectator).length;
+    if (activeCount >= data.maxPlayers) return;
+
+    const cap = data.isDualPlatform
+      ? TEAM_FORMAT_TEAM_SIZE[data.format]
+      : Math.ceil(data.maxPlayers / 2);
+    const blueCount = data.players.filter((p) => !p.spectator && p.team === 'blue').length;
+    const redCount = data.players.filter((p) => !p.spectator && p.team === 'red').length;
+    let team: TeamId = redCount <= blueCount ? 'red' : 'blue';
+    if (preferredTeam === 'blue' && blueCount < cap) team = 'blue';
+    else if (preferredTeam === 'red' && redCount < cap) team = 'red';
+
+    const bot = createBotRoomPlayer(data.players, team);
+    const nextPlayers = [...data.players, bot];
+    const live = makeInitialLiveState(0, 0, bot.passiveShieldActive);
+    await rtdbUpdate(
+      roomRef,
+      sanitizeForFirestore({
+        players: nextPlayers,
+        [`playerStates/${bot.id}`]: live,
+        updatedAt: Date.now(),
+      }),
+    );
   } catch (err) {
-    console.error('addBotInFirestoreRoom error:', err);
+    console.error('addBotInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1439,30 +1760,34 @@ export async function removeBotInFirestoreRoom(
   botId: string,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
       const playerStates = { ...(data.playerStates ?? {}) };
       delete playerStates[botId];
-      localRooms.set(upper, sanitizeForFirestore({ ...data, players: data.players.filter((p) => !(p.id === botId && p.isBot)), playerStates, updatedAt: Date.now() }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          players: data.players.filter((p) => !(p.id === botId && p.isBot)),
+          playerStates,
+          updatedAt: Date.now(),
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId || data.phase !== 'lobby') return;
-      const players = data.players.filter((p) => !(p.id === botId && p.isBot));
-      const playerStates = { ...(data.playerStates ?? {}) };
-      delete playerStates[botId];
-      tx.update(roomRef, sanitizeForFirestore({ players, playerStates, updatedAt: Date.now() }));
-    });
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId || data.phase !== 'lobby') return;
+    const players = data.players.filter((p) => !(p.id === botId && p.isBot));
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
+    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${botId}`)).catch(() => {});
   } catch (err) {
-    console.error('removeBotInFirestoreRoom error:', err);
+    console.error('removeBotInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1472,38 +1797,44 @@ export async function kickPlayerFromFirestoreRoom(
   targetPlayerId: string,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId || targetPlayerId === hostId) return;
       const playerStates = { ...(data.playerStates ?? {}) };
       delete playerStates[targetPlayerId];
-      localRooms.set(upper, sanitizeForFirestore({ ...data, players: data.players.filter((p) => p.id !== targetPlayerId), playerStates, updatedAt: Date.now() }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          players: data.players.filter((p) => p.id !== targetPlayerId),
+          playerStates,
+          updatedAt: Date.now(),
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId || targetPlayerId === hostId) return;
-      const players = data.players.filter((p) => p.id !== targetPlayerId);
-      const playerStates = { ...(data.playerStates ?? {}) };
-      delete playerStates[targetPlayerId];
-      tx.update(roomRef, sanitizeForFirestore({ players, playerStates, updatedAt: Date.now() }));
-    });
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId || targetPlayerId === hostId) return;
+    const players = data.players.filter((p) => p.id !== targetPlayerId);
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ players, updatedAt: Date.now() }));
+    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${targetPlayerId}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}/players/${targetPlayerId}`)).catch(() => {});
+    await syncRoomDisconnectHook(upper, players);
   } catch (err) {
-    console.error('kickPlayerFromFirestoreRoom error:', err);
+    console.error('kickPlayerFromFirestoreRoom RTDB error:', err);
   }
 }
 
 export async function leaveFirestoreRoom(code: string, playerId: string): Promise<void> {
   if (!code || !playerId) return;
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       const remaining = (data.players ?? []).filter((p) => p.id !== playerId);
@@ -1513,55 +1844,61 @@ export async function leaveFirestoreRoom(code: string, playerId: string): Promis
         notifyLocalRoom(upper);
         return;
       }
-      const nextHostId = remainingHumans.some((p) => p.id === data.hostId) ? data.hostId : remainingHumans[0].id;
+      const nextHostId = remainingHumans.some((p) => p.id === data.hostId)
+        ? data.hostId
+        : remainingHumans[0].id;
       const playerStates = { ...(data.playerStates ?? {}) };
       delete playerStates[playerId];
-      localRooms.set(upper, sanitizeForFirestore({ ...data, hostId: nextHostId, players: remaining.map((p) => ({ ...p, isHost: p.id === nextHostId })), playerStates, updatedAt: Date.now() }));
-      notifyLocalRoom(upper);
-      return;
-    }
-    if (!(await ensureFirestoreReady())) return;
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    const outcome = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return { deleteDoc: false };
-      const data = snap.data() as FirestoreRoomDoc;
-      const remaining = (data.players ?? []).filter((p) => p.id !== playerId);
-      const remainingHumans = remaining.filter((p) => !p.isBot && !p.spectator);
-      if (remainingHumans.length === 0) {
-        tx.delete(roomRef);
-        return { deleteDoc: true };
-      }
-
-      let nextHostId = data.hostId;
-      if (!remainingHumans.some((p) => p.id === nextHostId)) {
-        nextHostId = remainingHumans[0].id;
-      }
-      const nextPlayers = remaining.map((p) => ({
-        ...p,
-        isHost: p.id === nextHostId,
-      }));
-      const playerStates = { ...(data.playerStates ?? {}) };
-      delete playerStates[playerId];
-
-      tx.update(
-        roomRef,
+      localRooms.set(
+        upper,
         sanitizeForFirestore({
+          ...data,
           hostId: nextHostId,
-          players: nextPlayers,
+          players: remaining.map((p) => ({ ...p, isHost: p.id === nextHostId })),
           playerStates,
           updatedAt: Date.now(),
         }),
       );
-      return { deleteDoc: false };
-    });
-    if (outcome.deleteDoc) {
-      // Ensure doc deletion is complete
-      await deleteDoc(roomRef).catch(() => {});
+      notifyLocalRoom(upper);
+      return;
     }
+
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) return;
+
+    const remaining = data.players.filter((p) => p.id !== playerId);
+    const remainingHumans = remaining.filter((p) => !p.isBot && !p.spectator);
+    if (remainingHumans.length === 0) {
+      await cancelRoomDisconnectHook(upper);
+      await rtdbRemove(roomRef).catch(() => {});
+      await rtdbRemove(rtdbRef(rtdb, `matches/${upper}`)).catch(() => {});
+      return;
+    }
+
+    let nextHostId = data.hostId;
+    if (!remainingHumans.some((p) => p.id === nextHostId)) {
+      nextHostId = remainingHumans[0].id;
+    }
+    const nextPlayers = remaining.map((p) => ({
+      ...p,
+      isHost: p.id === nextHostId,
+    }));
+    await rtdbUpdate(
+      roomRef,
+      sanitizeForFirestore({
+        hostId: nextHostId,
+        players: nextPlayers,
+        updatedAt: Date.now(),
+      }),
+    );
+    await rtdbRemove(rtdbRef(rtdb, `rooms/${upper}/playerStates/${playerId}`)).catch(() => {});
+    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}/players/${playerId}`)).catch(() => {});
+    await syncRoomDisconnectHook(upper, nextPlayers);
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('leaveFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1576,22 +1913,46 @@ export async function sendChatInFirestoreRoom(
   const clean = text.trim().slice(0, 160);
   if (!clean) return;
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       const now = Date.now();
-      const msg: OnlineChatMessage = { id: `m_${now}_${Math.random().toString(36).slice(2, 7)}`, senderId, senderName, senderClanTag: senderClanTag ?? null, text: clean, isEmote, ts: now };
+      const msg: OnlineChatMessage = {
+        id: `m_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        senderId,
+        senderName,
+        senderClanTag: senderClanTag ?? null,
+        text: clean,
+        isEmote,
+        ts: now,
+      };
       const prevState = data.playerStates?.[senderId] ?? makeInitialLiveState();
-      localRooms.set(upper, sanitizeForFirestore({ ...data, chat: [...(data.chat ?? []).slice(-29), msg], playerStates: { ...(data.playerStates ?? {}), [senderId]: { ...prevState, emoteText: clean.slice(0, 48), emoteUntil: now + 3200, updatedAt: now } }, updatedAt: now }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          chat: [...(data.chat ?? []).slice(-29), msg],
+          playerStates: {
+            ...(data.playerStates ?? {}),
+            [senderId]: {
+              ...prevState,
+              emoteText: clean.slice(0, 48),
+              emoteUntil: now + 3200,
+              updatedAt: now,
+            },
+          },
+          updatedAt: now,
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    const snap = await getDoc(roomRef);
-    if (!snap.exists()) return;
-    const data = snap.data() as FirestoreRoomDoc;
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) return;
     const now = Date.now();
     const msg: OnlineChatMessage = {
       id: `m_${now}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1602,24 +1963,18 @@ export async function sendChatInFirestoreRoom(
       isEmote,
       ts: now,
     };
-    const chat = [...(data.chat ?? []).slice(-29), msg];
-    const prevState = data.playerStates?.[senderId] ?? makeInitialLiveState();
-    const nextState: FirestorePlayerLiveState = {
-      ...prevState,
-      emoteText: clean.slice(0, 48),
-      emoteUntil: now + 3200,
-      updatedAt: now,
-    };
-    await updateDoc(
-      roomRef,
+    const chat = [...data.chat.slice(-29), msg];
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ chat, updatedAt: now }));
+    await rtdbUpdate(
+      rtdbRef(rtdb, `matches/${upper}/players/${senderId}`),
       sanitizeForFirestore({
-        chat,
-        [`playerStates.${senderId}`]: nextState,
+        emoteText: clean.slice(0, 48),
+        emoteUntil: now + 3200,
         updatedAt: now,
       }),
     );
   } catch (err) {
-    console.error('sendChatInFirestoreRoom error:', err);
+    console.error('sendChatInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1633,31 +1988,43 @@ export async function triggerTextEmoteInFirestoreRoom(
   const clean = emoteText.trim().slice(0, 48);
   if (!clean) return;
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       const now = Date.now();
       const prevState = data.playerStates?.[playerId] ?? makeInitialLiveState();
-      const msg: OnlineChatMessage = { id: `e_${now}_${Math.random().toString(36).slice(2, 7)}`, senderId: playerId, senderName, senderClanTag: senderClanTag ?? null, text: clean, isEmote: true, ts: now };
-      localRooms.set(upper, sanitizeForFirestore({ ...data, chat: [...(data.chat ?? []).slice(-29), msg], playerStates: { ...(data.playerStates ?? {}), [playerId]: { ...prevState, emoteText: clean, emoteUntil: now + 3200, updatedAt: now } }, updatedAt: now }));
+      const msg: OnlineChatMessage = {
+        id: `e_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        senderId: playerId,
+        senderName,
+        senderClanTag: senderClanTag ?? null,
+        text: clean,
+        isEmote: true,
+        ts: now,
+      };
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          chat: [...(data.chat ?? []).slice(-29), msg],
+          playerStates: {
+            ...(data.playerStates ?? {}),
+            [playerId]: { ...prevState, emoteText: clean, emoteUntil: now + 3200, updatedAt: now },
+          },
+          updatedAt: now,
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    const snap = await getDoc(roomRef);
-    if (!snap.exists()) return;
-    const data = snap.data() as FirestoreRoomDoc;
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) return;
     const now = Date.now();
     const until = now + 3200;
-    const prevState = data.playerStates?.[playerId] ?? makeInitialLiveState();
-    const nextState: FirestorePlayerLiveState = {
-      ...prevState,
-      emoteText: clean,
-      emoteUntil: until,
-      updatedAt: now,
-    };
     const msg: OnlineChatMessage = {
       id: `e_${now}_${Math.random().toString(36).slice(2, 7)}`,
       senderId: playerId,
@@ -1667,17 +2034,18 @@ export async function triggerTextEmoteInFirestoreRoom(
       isEmote: true,
       ts: now,
     };
-    const chat = [...(data.chat ?? []).slice(-29), msg];
-    await updateDoc(
-      roomRef,
+    const chat = [...data.chat.slice(-29), msg];
+    await rtdbUpdate(roomRef, sanitizeForFirestore({ chat, updatedAt: now }));
+    await rtdbUpdate(
+      rtdbRef(rtdb, `matches/${upper}/players/${playerId}`),
       sanitizeForFirestore({
-        [`playerStates.${playerId}`]: nextState,
-        chat,
+        emoteText: clean,
+        emoteUntil: until,
         updatedAt: now,
       }),
     );
   } catch (err) {
-    console.error('triggerTextEmoteInFirestoreRoom error:', err);
+    console.error('triggerTextEmoteInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1688,30 +2056,44 @@ export async function triggerAnimEmoteInFirestoreRoom(
   durationSec = 2.8,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       const now = Date.now();
       const prevState = data.playerStates?.[playerId] ?? makeInitialLiveState();
-      localRooms.set(upper, sanitizeForFirestore({ ...data, playerStates: { ...(data.playerStates ?? {}), [playerId]: { ...prevState, animEmote: emoteId, animEmoteUntil: now + Math.round(durationSec * 1000), updatedAt: now } }, updatedAt: now }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          playerStates: {
+            ...(data.playerStates ?? {}),
+            [playerId]: {
+              ...prevState,
+              animEmote: emoteId,
+              animEmoteUntil: now + Math.round(durationSec * 1000),
+              updatedAt: now,
+            },
+          },
+          updatedAt: now,
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
+    const rtdb = getRtdb();
     const now = Date.now();
     const until = now + Math.round(durationSec * 1000);
-    await updateDoc(
-      roomRef,
+    await rtdbUpdate(
+      rtdbRef(rtdb, `matches/${upper}/players/${playerId}`),
       sanitizeForFirestore({
-        [`playerStates.${playerId}.animEmote`]: emoteId,
-        [`playerStates.${playerId}.animEmoteUntil`]: until,
+        animEmote: emoteId,
+        animEmoteUntil: until,
         updatedAt: now,
       }),
     );
   } catch (err) {
-    console.error('triggerAnimEmoteInFirestoreRoom error:', err);
+    console.error('triggerAnimEmoteInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1721,40 +2103,13 @@ export async function startMatchInFirestoreRoom(
   fillBots = false,
 ): Promise<{ ok: boolean; reason?: string }> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return { ok: false, reason: 'ROOM_NOT_FOUND' };
       if (data.hostId !== hostId) return { ok: false, reason: 'NOT_HOST' };
       if (data.phase !== 'lobby') return { ok: false, reason: 'MATCH_IN_PROGRESS' };
       const players = [...(data.players ?? [])];
-      if (fillBots && data.isDualPlatform) {
-        const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
-        while (players.filter((p) => !p.spectator && p.team === 'blue').length < cap) players.push(createBotRoomPlayer(players, 'blue'));
-        while (players.filter((p) => !p.spectator && p.team === 'red').length < cap) players.push(createBotRoomPlayer(players, 'red'));
-      }
-      const active = players.filter((p) => !p.spectator);
-      if (active.length < 2) return { ok: false, reason: 'NEED_MORE_PLAYERS' };
-      if (!active.every((p) => p.id === hostId || p.ready || p.isBot)) return { ok: false, reason: 'NOT_ALL_READY' };
-      const now = Date.now();
-      const { players: spawnedPlayers, playerStates } = assignMatchSpawnPositions(players, data.mapId, data.format, data.isDualPlatform);
-      const nextDoc: FirestoreRoomDoc = data.matchType === 'online' && data.isDualPlatform
-        ? sanitizeForFirestore({ ...data, status: 'playing', phase: 'voting', voting: { startedAt: now, durationSec: VOTING_DURATION_SEC, options: buildVotingOptions(), votes: {}, winningOptionId: null }, countdownStartedAt: null, matchStartedAt: null, players: spawnedPlayers, playerStates, results: null, updatedAt: now })
-        : sanitizeForFirestore({ ...data, status: 'playing', phase: 'countdown', voting: null, countdownStartedAt: now, matchStartedAt: null, players: spawnedPlayers, playerStates, results: null, updatedAt: now });
-      localRooms.set(upper, nextDoc);
-      notifyLocalRoom(upper);
-      return { ok: true };
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    return await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return { ok: false, reason: 'ROOM_NOT_FOUND' };
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId) return { ok: false, reason: 'NOT_HOST' };
-      if (data.phase !== 'lobby') return { ok: false, reason: 'MATCH_IN_PROGRESS' };
-
-      let players = [...(data.players ?? [])];
       if (fillBots && data.isDualPlatform) {
         const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
         while (players.filter((p) => !p.spectator && p.team === 'blue').length < cap) {
@@ -1764,16 +2119,11 @@ export async function startMatchInFirestoreRoom(
           players.push(createBotRoomPlayer(players, 'red'));
         }
       }
-
       const active = players.filter((p) => !p.spectator);
-      if (active.length < 2) {
-        return { ok: false, reason: 'NEED_MORE_PLAYERS' };
-      }
-      const allOthersReady = active.every((p) => p.id === hostId || p.ready || p.isBot);
-      if (!allOthersReady) {
+      if (active.length < 2) return { ok: false, reason: 'NEED_MORE_PLAYERS' };
+      if (!active.every((p) => p.id === hostId || p.ready || p.isBot)) {
         return { ok: false, reason: 'NOT_ALL_READY' };
       }
-
       const now = Date.now();
       const { players: spawnedPlayers, playerStates } = assignMatchSpawnPositions(
         players,
@@ -1781,11 +2131,82 @@ export async function startMatchInFirestoreRoom(
         data.format,
         data.isDualPlatform,
       );
+      const nextDoc: FirestoreRoomDoc =
+        data.matchType === 'online' && data.isDualPlatform
+          ? sanitizeForFirestore({
+              ...data,
+              status: 'playing',
+              phase: 'voting',
+              voting: {
+                startedAt: now,
+                durationSec: VOTING_DURATION_SEC,
+                options: buildVotingOptions(),
+                votes: {},
+                winningOptionId: null,
+              },
+              countdownStartedAt: null,
+              matchStartedAt: null,
+              players: spawnedPlayers,
+              playerStates,
+              results: null,
+              updatedAt: now,
+            })
+          : sanitizeForFirestore({
+              ...data,
+              status: 'playing',
+              phase: 'countdown',
+              voting: null,
+              countdownStartedAt: now,
+              matchStartedAt: null,
+              players: spawnedPlayers,
+              playerStates,
+              results: null,
+              updatedAt: now,
+            });
+      localRooms.set(upper, nextDoc);
+      notifyLocalRoom(upper);
+      return { ok: true };
+    }
 
-      if (data.matchType === 'online' && data.isDualPlatform) {
-        tx.update(
-          roomRef,
-          sanitizeForFirestore({
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) return { ok: false, reason: 'ROOM_NOT_FOUND' };
+    if (data.hostId !== hostId) return { ok: false, reason: 'NOT_HOST' };
+    if (data.phase !== 'lobby') return { ok: false, reason: 'MATCH_IN_PROGRESS' };
+
+    const players = [...data.players];
+    if (fillBots && data.isDualPlatform) {
+      const cap = TEAM_FORMAT_TEAM_SIZE[data.format];
+      while (players.filter((p) => !p.spectator && p.team === 'blue').length < cap) {
+        players.push(createBotRoomPlayer(players, 'blue'));
+      }
+      while (players.filter((p) => !p.spectator && p.team === 'red').length < cap) {
+        players.push(createBotRoomPlayer(players, 'red'));
+      }
+    }
+
+    const active = players.filter((p) => !p.spectator);
+    if (active.length < 2) {
+      return { ok: false, reason: 'NEED_MORE_PLAYERS' };
+    }
+    const allOthersReady = active.every((p) => p.id === hostId || p.ready || p.isBot);
+    if (!allOthersReady) {
+      return { ok: false, reason: 'NOT_ALL_READY' };
+    }
+
+    const now = Date.now();
+    const { players: spawnedPlayers, playerStates } = assignMatchSpawnPositions(
+      players,
+      data.mapId,
+      data.format,
+      data.isDualPlatform,
+    );
+
+    const roomPatch =
+      data.matchType === 'online' && data.isDualPlatform
+        ? sanitizeForFirestore({
             status: 'playing',
             phase: 'voting',
             voting: {
@@ -1801,12 +2222,8 @@ export async function startMatchInFirestoreRoom(
             playerStates,
             results: null,
             updatedAt: now,
-          }),
-        );
-      } else {
-        tx.update(
-          roomRef,
-          sanitizeForFirestore({
+          })
+        : sanitizeForFirestore({
             status: 'playing',
             phase: 'countdown',
             voting: null,
@@ -1816,14 +2233,13 @@ export async function startMatchInFirestoreRoom(
             playerStates,
             results: null,
             updatedAt: now,
-          }),
-        );
-      }
+          });
 
-      return { ok: true };
-    });
+    await rtdbSet(rtdbRef(rtdb, `matches/${upper}/players`), sanitizeForFirestore(playerStates));
+    await rtdbUpdate(roomRef, roomPatch);
+    return { ok: true };
   } catch (err) {
-    console.error('startMatchInFirestoreRoom error:', err);
+    console.error('startMatchInFirestoreRoom RTDB error:', err);
     return { ok: false, reason: 'CONNECTION_FAILED' };
   }
 }
@@ -1834,25 +2250,31 @@ export async function submitVoteInFirestoreRoom(
   optionId: string,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || !data.voting) return;
-      localRooms.set(upper, sanitizeForFirestore({ ...data, voting: { ...data.voting, votes: { ...data.voting.votes, [playerId]: optionId } }, updatedAt: Date.now() }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...data,
+          voting: { ...data.voting, votes: { ...data.voting.votes, [playerId]: optionId } },
+          updatedAt: Date.now(),
+        }),
+      );
       notifyLocalRoom(upper);
       return;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await updateDoc(
-      roomRef,
+    const rtdb = getRtdb();
+    await rtdbUpdate(
+      rtdbRef(rtdb, `rooms/${upper}`),
       sanitizeForFirestore({
-        [`voting.votes.${playerId}`]: optionId,
+        [`voting/votes/${playerId}`]: optionId,
         updatedAt: Date.now(),
       }),
     );
   } catch (err) {
-    console.error('submitVoteInFirestoreRoom error:', err);
+    console.error('submitVoteInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -1861,50 +2283,13 @@ export async function advanceRoomPhaseInFirestore(
   hostId: string,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data || data.hostId !== hostId) return;
       const now = Date.now();
       if (data.phase === 'voting' && data.voting) {
         if ((now - data.voting.startedAt) / 1000 < data.voting.durationSec) return;
-        const counts = new Map<string, number>();
-        for (const opt of data.voting.options) counts.set(opt.id, 0);
-        for (const voteOptId of Object.values(data.voting.votes ?? {})) counts.set(voteOptId, (counts.get(voteOptId) ?? 0) + 1);
-        let bestCount = -1;
-        let topOptions: OnlineVoteOption[] = [];
-        for (const opt of data.voting.options) {
-          const c = counts.get(opt.id) ?? 0;
-          if (c > bestCount) { bestCount = c; topOptions = [opt]; }
-          else if (c === bestCount) topOptions.push(opt);
-        }
-        const chosen = topOptions[Math.floor(Math.random() * topOptions.length)] ?? data.voting.options[0];
-        localRooms.set(upper, sanitizeForFirestore({ ...data, phase: 'countdown', ruleMode: chosen.ruleMode, duration: chosen.durationSec, voting: { ...data.voting, winningOptionId: chosen.id }, countdownStartedAt: now, updatedAt: now }));
-        notifyLocalRoom(upper);
-        return;
-      }
-      if (data.phase === 'countdown' && data.countdownStartedAt) {
-        if ((now - data.countdownStartedAt) / 1000 < COUNTDOWN_DURATION_SEC) return;
-        const { players, playerStates } = assignMatchSpawnPositions(data.players, data.mapId, data.format, data.isDualPlatform);
-        localRooms.set(upper, sanitizeForFirestore({ ...data, status: 'playing', phase: 'playing', matchStartedAt: now, players, playerStates, updatedAt: now }));
-        notifyLocalRoom(upper);
-      }
-      return;
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      if (data.hostId !== hostId) return;
-      const now = Date.now();
-
-      if (data.phase === 'voting' && data.voting) {
-        const elapsed = (now - data.voting.startedAt) / 1000;
-        if (elapsed < data.voting.durationSec) return;
-
-        // Tally votes
         const counts = new Map<string, number>();
         for (const opt of data.voting.options) counts.set(opt.id, 0);
         for (const voteOptId of Object.values(data.voting.votes ?? {})) {
@@ -1923,33 +2308,33 @@ export async function advanceRoomPhaseInFirestore(
         }
         const chosen =
           topOptions[Math.floor(Math.random() * topOptions.length)] ?? data.voting.options[0];
-
-        tx.update(
-          roomRef,
+        localRooms.set(
+          upper,
           sanitizeForFirestore({
+            ...data,
             phase: 'countdown',
             ruleMode: chosen.ruleMode,
             duration: chosen.durationSec,
-            'voting.winningOptionId': chosen.id,
+            voting: { ...data.voting, winningOptionId: chosen.id },
             countdownStartedAt: now,
             updatedAt: now,
           }),
         );
+        notifyLocalRoom(upper);
         return;
       }
-
       if (data.phase === 'countdown' && data.countdownStartedAt) {
-        const elapsed = (now - data.countdownStartedAt) / 1000;
-        if (elapsed < COUNTDOWN_DURATION_SEC) return;
+        if ((now - data.countdownStartedAt) / 1000 < COUNTDOWN_DURATION_SEC) return;
         const { players, playerStates } = assignMatchSpawnPositions(
           data.players,
           data.mapId,
           data.format,
           data.isDualPlatform,
         );
-        tx.update(
-          roomRef,
+        localRooms.set(
+          upper,
           sanitizeForFirestore({
+            ...data,
             status: 'playing',
             phase: 'playing',
             matchStartedAt: now,
@@ -1958,10 +2343,79 @@ export async function advanceRoomPhaseInFirestore(
             updatedAt: now,
           }),
         );
+        notifyLocalRoom(upper);
       }
-    });
+      return;
+    }
+
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data || data.hostId !== hostId) return;
+    const now = Date.now();
+
+    if (data.phase === 'voting' && data.voting) {
+      const elapsed = (now - data.voting.startedAt) / 1000;
+      if (elapsed < data.voting.durationSec) return;
+
+      const counts = new Map<string, number>();
+      for (const opt of data.voting.options) counts.set(opt.id, 0);
+      for (const voteOptId of Object.values(data.voting.votes ?? {})) {
+        counts.set(voteOptId, (counts.get(voteOptId) ?? 0) + 1);
+      }
+      let bestCount = -1;
+      let topOptions: OnlineVoteOption[] = [];
+      for (const opt of data.voting.options) {
+        const c = counts.get(opt.id) ?? 0;
+        if (c > bestCount) {
+          bestCount = c;
+          topOptions = [opt];
+        } else if (c === bestCount) {
+          topOptions.push(opt);
+        }
+      }
+      const chosen =
+        topOptions[Math.floor(Math.random() * topOptions.length)] ?? data.voting.options[0];
+
+      await rtdbUpdate(
+        roomRef,
+        sanitizeForFirestore({
+          phase: 'countdown',
+          ruleMode: chosen.ruleMode,
+          duration: chosen.durationSec,
+          'voting/winningOptionId': chosen.id,
+          countdownStartedAt: now,
+          updatedAt: now,
+        }),
+      );
+      return;
+    }
+
+    if (data.phase === 'countdown' && data.countdownStartedAt) {
+      const elapsed = (now - data.countdownStartedAt) / 1000;
+      if (elapsed < COUNTDOWN_DURATION_SEC) return;
+      const { players, playerStates } = assignMatchSpawnPositions(
+        data.players,
+        data.mapId,
+        data.format,
+        data.isDualPlatform,
+      );
+      await rtdbSet(rtdbRef(rtdb, `matches/${upper}/players`), sanitizeForFirestore(playerStates));
+      await rtdbUpdate(
+        roomRef,
+        sanitizeForFirestore({
+          status: 'playing',
+          phase: 'playing',
+          matchStartedAt: now,
+          players,
+          playerStates,
+          updatedAt: now,
+        }),
+      );
+    }
   } catch (err) {
-    console.error('advanceRoomPhaseInFirestore error:', err);
+    console.error('advanceRoomPhaseInFirestore RTDB error:', err);
   }
 }
 
@@ -1972,37 +2426,53 @@ export async function syncPlayerStateInFirestoreRoom(
   botStates?: Record<string, FirestorePlayerLiveState>,
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
+    const now = Date.now();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
-      const now = Date.now();
-      const playerStates = { ...(data.playerStates ?? {}), [playerId]: sanitizeForFirestore({ ...liveState, updatedAt: now }) };
+      const playerStates = {
+        ...(data.playerStates ?? {}),
+        [playerId]: sanitizeForFirestore({
+          ...liveState,
+          rotY: liveState.yaw,
+          updatedAt: now,
+        }),
+      };
       if (botStates) {
         for (const [botId, bState] of Object.entries(botStates)) {
-          playerStates[botId] = sanitizeForFirestore({ ...bState, updatedAt: now });
+          playerStates[botId] = sanitizeForFirestore({
+            ...bState,
+            rotY: bState.yaw,
+            updatedAt: now,
+          });
         }
       }
       localRooms.set(upper, { ...data, playerStates, updatedAt: now });
       notifyLocalRoom(upper);
       return;
     }
-    if (!(await ensureFirestoreReady())) return;
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    const now = Date.now();
+
+    const rtdb = getRtdb();
     const updates: Record<string, unknown> = {
-      [`playerStates.${playerId}`]: sanitizeForFirestore({ ...liveState, updatedAt: now }),
-      updatedAt: now,
+      [playerId]: sanitizeForFirestore({
+        ...liveState,
+        rotY: liveState.yaw,
+        updatedAt: now,
+      }),
     };
     if (botStates) {
       for (const [botId, bState] of Object.entries(botStates)) {
-        updates[`playerStates.${botId}`] = sanitizeForFirestore({ ...bState, updatedAt: now });
+        updates[botId] = sanitizeForFirestore({
+          ...bState,
+          rotY: bState.yaw,
+          updatedAt: now,
+        });
       }
     }
-    await updateDoc(roomRef, updates);
+    await rtdbUpdate(rtdbRef(rtdb, `matches/${upper}/players`), updates);
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('syncPlayerStateInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -2011,26 +2481,24 @@ export async function syncHostPlayersArrayInFirestoreRoom(
   players: FirestoreRoomPlayer[],
 ): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       localRooms.set(upper, sanitizeForFirestore({ ...data, players, updatedAt: Date.now() }));
       notifyLocalRoom(upper);
       return;
     }
-    if (!(await ensureFirestoreReady())) return;
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await updateDoc(
-      roomRef,
+    const rtdb = getRtdb();
+    await rtdbUpdate(
+      rtdbRef(rtdb, `rooms/${upper}`),
       sanitizeForFirestore({
         players,
         updatedAt: Date.now(),
       }),
     );
   } catch (err) {
-    markFirestoreQuotaExhausted(err);
+    console.error('syncHostPlayersArrayInFirestoreRoom RTDB error:', err);
   }
 }
 
@@ -2040,42 +2508,73 @@ export async function finishMatchInFirestoreRoom(
   extraPlayerStates?: Record<string, FirestorePlayerLiveState>,
 ): Promise<OnlineMatchResults | null> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const latest = localRooms.get(upper);
       if (!latest) return null;
-      if (latest.status === 'finished' || latest.phase === 'results') return latest.results ?? null;
+      if (latest.status === 'finished' || latest.phase === 'results') {
+        return latest.results ?? null;
+      }
       const now = Date.now();
-      const combinedStates = { ...(docSnapshot.playerStates ?? {}), ...(latest.playerStates ?? {}), ...(extraPlayerStates ?? {}) };
-      const combinedPlayers = (latest.players ?? docSnapshot.players ?? []).map((p) => (combinedStates[p.id] ? { ...p, ...combinedStates[p.id] } : p));
-      const finalDoc: FirestoreRoomDoc = { ...latest, players: combinedPlayers, playerStates: combinedStates };
+      const combinedStates = {
+        ...(docSnapshot.playerStates ?? {}),
+        ...(latest.playerStates ?? {}),
+        ...(extraPlayerStates ?? {}),
+      };
+      const combinedPlayers = (latest.players ?? docSnapshot.players ?? []).map((p) =>
+        combinedStates[p.id] ? { ...p, ...combinedStates[p.id] } : p,
+      );
+      const finalDoc: FirestoreRoomDoc = {
+        ...latest,
+        players: combinedPlayers,
+        playerStates: combinedStates,
+      };
       const latestResults = computeOnlineMatchResults(finalDoc, now);
-      localRooms.set(upper, sanitizeForFirestore({ ...finalDoc, status: 'finished', phase: 'results', results: latestResults, updatedAt: now }));
+      localRooms.set(
+        upper,
+        sanitizeForFirestore({
+          ...finalDoc,
+          status: 'finished',
+          phase: 'results',
+          results: latestResults,
+          updatedAt: now,
+        }),
+      );
       notifyLocalRoom(upper);
       return latestResults;
     }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
+
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
     const now = Date.now();
 
-    const latestSnap = await getDoc(roomRef);
-    if (!latestSnap.exists()) return null;
-    const latest = latestSnap.data() as FirestoreRoomDoc;
+    const [roomSnap, matchSnap] = await Promise.all([
+      rtdbGet(roomRef),
+      rtdbGet(rtdbRef(rtdb, `matches/${upper}/players`)),
+    ]);
+    const latest = normalizeRtdbRoomDoc(roomSnap.val());
+    if (!latest) return null;
     if (latest.status === 'finished' || latest.phase === 'results') {
       return latest.results ?? null;
     }
 
+    const rtdbMatchStates = matchSnap.exists()
+      ? normalizeMatchPlayersMap(matchSnap.val()) ?? {}
+      : {};
     const combinedStates: Record<string, FirestorePlayerLiveState> = {
       ...(docSnapshot.playerStates ?? {}),
       ...(latest.playerStates ?? {}),
+      ...rtdbMatchStates,
       ...(extraPlayerStates ?? {}),
     };
-    const combinedPlayers: FirestoreRoomPlayer[] = (latest.players ?? docSnapshot.players ?? []).map(
-      (p) => {
-        const live = combinedStates[p.id];
-        return live ? { ...p, ...live } : p;
-      },
-    );
+    const combinedPlayers: FirestoreRoomPlayer[] = (
+      latest.players ??
+      docSnapshot.players ??
+      []
+    ).map((p) => {
+      const live = combinedStates[p.id];
+      return live ? { ...p, ...live } : p;
+    });
     const finalDoc: FirestoreRoomDoc = {
       ...latest,
       players: combinedPlayers,
@@ -2083,7 +2582,7 @@ export async function finishMatchInFirestoreRoom(
     };
     const latestResults = computeOnlineMatchResults(finalDoc, now);
 
-    await updateDoc(
+    await rtdbUpdate(
       roomRef,
       sanitizeForFirestore({
         status: 'finished',
@@ -2097,15 +2596,15 @@ export async function finishMatchInFirestoreRoom(
 
     return latestResults;
   } catch (err) {
-    console.error('finishMatchInFirestoreRoom error:', err);
+    console.error('finishMatchInFirestoreRoom RTDB error:', err);
     return null;
   }
 }
 
 export async function rematchInFirestoreRoom(code: string, playerId: string): Promise<void> {
   try {
+    const upper = code.toUpperCase();
     if (!isFirebaseConfigured()) {
-      const upper = code.toUpperCase();
       const data = localRooms.get(upper);
       if (!data) return;
       const isParticipant = (data.players ?? []).some((p) => p.id === playerId);
@@ -2113,41 +2612,16 @@ export async function rematchInFirestoreRoom(code: string, playerId: string): Pr
       const now = Date.now();
       const nextStates: Record<string, FirestorePlayerLiveState> = {};
       const nextPlayers = (data.players ?? []).map((p) => {
-        const passiveShield = getEffectiveFighterPassives(p.characterId, p.passiveUnlocked).autoShieldCooldownSec > 0;
-        const live = makeInitialLiveState(0, 0, passiveShield);
-        nextStates[p.id] = live;
-        return { ...p, ...live, ready: p.id === data.hostId || p.isBot };
-      });
-      localRooms.set(upper, sanitizeForFirestore({ ...data, status: 'waiting', phase: 'lobby', voting: null, countdownStartedAt: null, matchStartedAt: null, results: null, players: nextPlayers, playerStates: nextStates, updatedAt: now }));
-      notifyLocalRoom(upper);
-      return;
-    }
-    const db = getDb();
-    const roomRef = doc(db, 'rooms', code.toUpperCase());
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const data = snap.data() as FirestoreRoomDoc;
-      const isParticipant = (data.players ?? []).some((p) => p.id === playerId);
-      if (data.hostId !== playerId && !(data.phase === 'results' && isParticipant)) return;
-
-      const now = Date.now();
-      const nextStates: Record<string, FirestorePlayerLiveState> = {};
-      const nextPlayers = (data.players ?? []).map((p) => {
         const passiveShield =
           getEffectiveFighterPassives(p.characterId, p.passiveUnlocked).autoShieldCooldownSec > 0;
         const live = makeInitialLiveState(0, 0, passiveShield);
         nextStates[p.id] = live;
-        return {
-          ...p,
-          ...live,
-          ready: p.id === data.hostId || p.isBot,
-        };
+        return { ...p, ...live, ready: p.id === data.hostId || p.isBot };
       });
-
-      tx.update(
-        roomRef,
+      localRooms.set(
+        upper,
         sanitizeForFirestore({
+          ...data,
           status: 'waiting',
           phase: 'lobby',
           voting: null,
@@ -2159,8 +2633,48 @@ export async function rematchInFirestoreRoom(code: string, playerId: string): Pr
           updatedAt: now,
         }),
       );
+      notifyLocalRoom(upper);
+      return;
+    }
+
+    const rtdb = getRtdb();
+    const roomRef = rtdbRef(rtdb, `rooms/${upper}`);
+    const snap = await rtdbGet(roomRef);
+    const data = normalizeRtdbRoomDoc(snap.val());
+    if (!data) return;
+    const isParticipant = data.players.some((p) => p.id === playerId);
+    if (data.hostId !== playerId && !(data.phase === 'results' && isParticipant)) return;
+
+    const now = Date.now();
+    const nextStates: Record<string, FirestorePlayerLiveState> = {};
+    const nextPlayers = data.players.map((p) => {
+      const passiveShield =
+        getEffectiveFighterPassives(p.characterId, p.passiveUnlocked).autoShieldCooldownSec > 0;
+      const live = makeInitialLiveState(0, 0, passiveShield);
+      nextStates[p.id] = live;
+      return {
+        ...p,
+        ...live,
+        ready: p.id === data.hostId || p.isBot,
+      };
     });
+
+    await rtdbRemove(rtdbRef(rtdb, `matches/${upper}`)).catch(() => {});
+    await rtdbUpdate(
+      roomRef,
+      sanitizeForFirestore({
+        status: 'waiting',
+        phase: 'lobby',
+        voting: null,
+        countdownStartedAt: null,
+        matchStartedAt: null,
+        results: null,
+        players: nextPlayers,
+        playerStates: nextStates,
+        updatedAt: now,
+      }),
+    );
   } catch (err) {
-    console.error('rematchInFirestoreRoom error:', err);
+    console.error('rematchInFirestoreRoom RTDB error:', err);
   }
 }

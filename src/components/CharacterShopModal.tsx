@@ -281,7 +281,6 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
     e.stopPropagation();
     if (!owned) {
       if (pet.indexExclusive) {
-        onPreviewPet(pet.id);
         onOpenIndex?.();
         return;
       }
@@ -304,7 +303,8 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
   const renderPetCard = (pet: PetDef) => {
     const owned = (save.unlockedPets ?? []).includes(pet.id);
     const equipped = save.selectedPet === pet.id;
-    const isPreviewing = (previewPetId ?? save.selectedPet) === pet.id;
+    const isSecretMystery = pet.id === 'pet_disco_ball' && !owned;
+    const isPreviewing = !isSecretMystery && (previewPetId ?? save.selectedPet) === pet.id;
     const rarity = RARITY_COLORS[pet.rarity];
     const info = dict.petsData[pet.id];
     const thumb = thumbsReady ? getPetThumbnail(pet.id) : null;
@@ -316,11 +316,21 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
         role="button"
         tabIndex={0}
         data-testid={`pet-card-${pet.id}`}
-        onClick={() => onPreviewPet(pet.id)}
+        onClick={() => {
+          if (isSecretMystery) {
+            onOpenIndex?.();
+          } else {
+            onPreviewPet(pet.id);
+          }
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            onPreviewPet(pet.id);
+            if (isSecretMystery) {
+              onOpenIndex?.();
+            } else {
+              onPreviewPet(pet.id);
+            }
           }
         }}
         className={`group relative rounded-2xl border-[3px] ${
@@ -351,8 +361,15 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
         </div>
 
         <div className="flex flex-col items-center text-center gap-1.5 my-0.5">
-          <div className="relative w-24 h-24 rounded-2xl bg-slate-950/70 border border-white/25 flex items-center justify-center overflow-hidden shadow-inner">
-            {thumb ? (
+          <div className="relative w-24 h-24 rounded-2xl bg-slate-950/75 border border-white/25 flex items-center justify-center overflow-hidden shadow-inner">
+            {isSecretMystery ? (
+              <div className="relative flex items-center justify-center w-full h-full">
+                <div className="absolute inset-2 rounded-full bg-emerald-400/20 blur-md animate-pulse" />
+                <span className="relative font-black text-4xl text-emerald-300 drop-shadow-[0_0_12px_rgba(0,255,136,0.95)] select-none">
+                  ❓
+                </span>
+              </div>
+            ) : thumb ? (
               <img
                 src={thumb}
                 alt={info.name}
@@ -373,12 +390,12 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
             )}
           </div>
           <div className="font-black text-sm sm:text-base text-white leading-tight drop-shadow-[0_2px_3px_rgba(0,0,0,0.75)]">
-            {info.name}
+            {isSecretMystery ? dict.indexAlbum.secretPetName : info.name}
           </div>
           <p className="text-[11px] text-white/95 font-semibold leading-snug drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]">
-            {info.desc}
+            {isSecretMystery ? dict.indexAlbum.secretPetShopHint : info.desc}
           </p>
-          {pet.id === 'pet_disco_ball' && (
+          {pet.id === 'pet_disco_ball' && owned && (
             <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
               <span className="px-1.5 py-0.5 rounded-md bg-slate-950/85 border border-amber-300/70 text-[9px] font-black text-amber-200">
                 {dict.indexAlbum.petBuffCoinsScore}
@@ -416,7 +433,7 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
           ) : pet.indexExclusive ? (
             <>
               <BookOpen className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-              <span className="uppercase text-[11px]">{dict.indexAlbum.button} 100%</span>
+              <span className="uppercase text-[11px]">🔒 {dict.indexAlbum.button} 100%</span>
             </>
           ) : pet.calendarOnly ? (
             <>

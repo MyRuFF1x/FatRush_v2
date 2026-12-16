@@ -532,16 +532,29 @@ export function checkModeOutcome(params: {
 }
 
 /**
- * Progressive veggie poison chain damage:
- * Hit 1 -> 10 kg; Hit 2 -> 15 kg (x1.5); Hit 3 -> 23 kg; Hit 4 -> 35 kg...
+ * Balanced veggie/fruit poison chain multiplier capped at x2.5:
+ * Hit 1 -> x1.0; Hit 2 -> x1.375; Hit 3 -> x1.75; Hit 4 -> x2.125; Hit 5+ -> x2.5 (max).
  */
-export function computeVeggieComboDamage(hitCount: number): number {
-  const count = Math.max(1, Math.min(8, Math.floor(hitCount)));
-  let dmg = GAME_CONSTANTS.VEGGIE_POISON_BASE_DAMAGE;
-  for (let i = 2; i <= count; i++) {
-    dmg = Math.round(dmg * 1.5);
+export function computeVeggieChainMultiplier(hitCount: number): number {
+  const count = Math.max(1, Math.floor(hitCount));
+  return Math.min(2.5, 1 + (count - 1) * 0.375);
+}
+
+/**
+ * Rebalanced veggie/fruit poison chain damage:
+ * Moderate base weight loss (2..5 kg, watermelon 8 kg) scaled up to x2.5 max.
+ * Watermelon damage is capped at 18 kg even at maximum chain.
+ */
+export function computeVeggieComboDamage(
+  hitCount: number,
+  baseDamage: number = GAME_CONSTANTS.VEGGIE_POISON_BASE_DAMAGE,
+): number {
+  const mult = computeVeggieChainMultiplier(hitCount);
+  const raw = Math.round(Math.max(1, baseDamage) * mult);
+  if (baseDamage >= 8) {
+    return Math.min(18, raw);
   }
-  return dmg;
+  return Math.min(Math.round(Math.max(1, baseDamage) * 2.5), raw);
 }
 
 /**

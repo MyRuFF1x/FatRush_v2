@@ -50,6 +50,7 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
   );
   const [thumbsReady, setThumbsReady] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [justRevealedPet, setJustRevealedPet] = useState(false);
 
   useEffect(() => {
     try {
@@ -73,12 +74,14 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
       : 0;
 
   const ownedSkinSet = new Set(Array.isArray(save.unlockedSkins) ? save.unlockedSkins : []);
+  const isDiscoUnlocked =
+    (save.unlockedPets ?? []).includes('pet_disco_ball') || fullProgress.masterPetClaimed;
   const discoThumb = thumbsReady ? getPetThumbnail('pet_disco_ball') : null;
   const discoInfo = dict.petsData.pet_disco_ball;
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(null), 2800);
+    window.setTimeout(() => setToastMsg(null), 3200);
   };
 
   const handleClaimMaster = () => {
@@ -86,7 +89,8 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
     const res = onClaimMasterPet();
     if (res.ok) {
       AudioEngine.playBuy();
-      showToast(`${dict.indexAlbum.rewardPopupTitle} ${discoInfo.name}`);
+      setJustRevealedPet(true);
+      showToast(`${dict.indexAlbum.secretPetRevealTitle} ${discoInfo.name}`);
     }
   };
 
@@ -154,19 +158,34 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
             className="relative rounded-3xl border-[3px] border-amber-300 bg-gradient-to-r from-amber-900/55 via-teal-900/60 to-cyan-950/75 p-4 shadow-[0_0_32px_rgba(0,210,255,0.24)] overflow-hidden"
           >
             <div className="flex flex-col md:flex-row items-center gap-4">
-              {/* Exotic Disco Ball Showcase Card */}
+              {/* Exotic Pet Showcase Card (Secret Mystery until unlocked) */}
               <div
-                className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-3xl border-[3px] border-white/90 ${EXOTIC_RADIAL_CARD_CLASS} shadow-[0_0_26px_rgba(0,255,136,0.55)] flex items-center justify-center shrink-0 overflow-hidden`}
+                data-testid="index-exotic-pet-showcase"
+                className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-3xl border-[3px] border-white/90 ${EXOTIC_RADIAL_CARD_CLASS} shadow-[0_0_26px_rgba(0,255,136,0.55)] flex items-center justify-center shrink-0 overflow-hidden ${
+                  justRevealedPet ? 'animate-secret-reveal' : ''
+                }`}
               >
-                {discoThumb ? (
-                  <img
-                    src={discoThumb}
-                    alt={discoInfo.name}
-                    draggable={false}
-                    className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.55)]"
-                  />
+                {isDiscoUnlocked ? (
+                  discoThumb ? (
+                    <img
+                      src={discoThumb}
+                      alt={discoInfo.name}
+                      draggable={false}
+                      className="w-full h-full object-contain drop-shadow-[0_8px_12px_rgba(0,0,0,0.55)]"
+                    />
+                  ) : (
+                    <Disc3 className="w-12 h-12 text-white animate-spin" />
+                  )
                 ) : (
-                  <Disc3 className="w-12 h-12 text-white animate-spin" />
+                  <div className="relative flex flex-col items-center justify-center w-full h-full bg-slate-950/55">
+                    <div className="absolute inset-3 rounded-full bg-emerald-400/20 blur-md animate-pulse" />
+                    <span
+                      data-testid="secret-pet-question-mark"
+                      className="relative font-black text-5xl sm:text-6xl leading-none text-emerald-300 drop-shadow-[0_0_14px_rgba(0,255,136,0.95)] select-none"
+                    >
+                      ❓
+                    </span>
+                  </div>
                 )}
                 <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-300 text-[9px] font-black uppercase tracking-wider text-[#00ff88]">
                   {dict.shopLabels.rarities.exotic}
@@ -199,20 +218,32 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-0.5">
-                  <span className="font-black text-sm text-white">{discoInfo.name}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/70 text-[11px] font-black text-amber-200">
-                    {dict.indexAlbum.petBuffCoinsScore}
+                  <span className="font-black text-sm text-white">
+                    {isDiscoUnlocked ? discoInfo.name : dict.indexAlbum.secretPetName}
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/70 text-[11px] font-black text-emerald-200">
-                    {dict.indexAlbum.petBuffWeight}
-                  </span>
+                  {isDiscoUnlocked ? (
+                    <>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/70 text-[11px] font-black text-amber-200">
+                        {dict.indexAlbum.petBuffCoinsScore}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/70 text-[11px] font-black text-emerald-200">
+                        {dict.indexAlbum.petBuffWeight}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-[11px] font-bold text-teal-200/95">
+                      {dict.indexAlbum.secretPetDesc}
+                    </span>
+                  )}
                 </div>
 
                 <div className="pt-1 flex justify-center md:justify-start">
-                  {fullProgress.masterPetClaimed ? (
+                  {isDiscoUnlocked ? (
                     <div
                       data-testid="master-pet-claimed-badge"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-500/25 border-2 border-emerald-300 text-emerald-200 font-black text-xs sm:text-sm uppercase"
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-500/25 border-2 border-emerald-300 text-emerald-200 font-black text-xs sm:text-sm uppercase ${
+                        justRevealedPet ? 'animate-secret-reveal' : ''
+                      }`}
                     >
                       <Check className="w-4 h-4 stroke-[3]" />
                       <span>{dict.indexAlbum.masterPetClaimedBadge}</span>
@@ -226,11 +257,11 @@ export const CharacterIndexModal: React.FC<CharacterIndexModalProps> = ({
                       className={`px-5 py-2.5 rounded-2xl border-2 border-b-[5px] font-black text-xs sm:text-sm uppercase tracking-wide flex items-center gap-2 transition ${
                         fullProgress.isComplete
                           ? `${EXOTIC_RADIAL_CARD_CLASS} border-white border-b-cyan-900 text-slate-950 shadow-xl hover:brightness-110 active:translate-y-0.5 cursor-pointer`
-                          : 'bg-slate-900/90 border-slate-700 border-b-slate-950 text-slate-400 cursor-not-allowed'
+                          : 'bg-slate-900/90 border-slate-700 border-b-slate-950 text-slate-300 cursor-not-allowed'
                       }`}
                     >
-                      <Disc3 className="w-4 h-4 shrink-0" />
-                      <span>{dict.indexAlbum.claimMasterPetBtn}</span>
+                      <Lock className="w-4 h-4 shrink-0 text-emerald-300" />
+                      <span>{dict.indexAlbum.secretPetClaimBtn}</span>
                     </button>
                   )}
                 </div>

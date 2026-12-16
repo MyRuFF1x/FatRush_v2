@@ -542,6 +542,11 @@ export interface TranslationDict {
     fullCollectionProgress: string;
     claimMasterPetBtn: string;
     masterPetClaimedBadge: string;
+    secretPetName: string;
+    secretPetDesc: string;
+    secretPetClaimBtn: string;
+    secretPetShopHint: string;
+    secretPetRevealTitle: string;
     tabPrefix: string;
     skinsCollected: string;
     claimCharRewardBtn: string;
@@ -725,6 +730,13 @@ export interface TranslationDict {
       inviteBannerTitle: string;
       locked1v1InParty2: string;
       lockedMinSize: string;
+      modalTitle: string;
+      acceptBtn: string;
+      declineBtn: string;
+      mute5MinBtn: string;
+      modePrefix: string;
+      defaultModeLabel: string;
+      mutedToastPrefix: string;
     };
     voting: {
       title: string;
@@ -1639,6 +1651,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       fullCollectionProgress: 'СКИНОВ СОБРАНО',
       claimMasterPetBtn: '🪩 ЗАБРАТЬ ЭКЗОТИЧЕСКОГО ПИТОМЦА «ДИСКО-ШАР»',
       masterPetClaimedBadge: '🪩 ЭКЗОТИЧЕСКИЙ ПИТОМЕЦ «ДИСКО-ШАР» ПОЛУЧЕН!',
+      secretPetName: '??? (Секретный питомец)',
+      secretPetDesc: 'Засекреченный Экзотический питомец! Собери все 32 скина в игре, чтобы узнать, кто это и какие бонусы он даёт.',
+      secretPetClaimBtn: '🔒 ЗАБРАТЬ СЕКРЕТНОГО ЭКЗОТИЧЕСКОГО ПИТОМЦА',
+      secretPetShopHint: 'Собери 32/32 скина в Индексе, чтобы рассекретить этого питомца!',
+      secretPetRevealTitle: 'РАССЕКРЕЧЕНО! ЭКЗОТИЧЕСКИЙ ПИТОМЕЦ ОТКРЫТ!',
       tabPrefix: 'Индекс',
       skinsCollected: 'Собрано скинов',
       claimCharRewardBtn: '🎁 ЗАБРАТЬ НАГРАДУ (+25 000 🪙)',
@@ -1952,6 +1969,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         inviteBannerTitle: 'Приглашение в группу!',
         locked1v1InParty2: 'В группе 2 игрока: 1 на 1 доступен только в Своей игре',
         lockedMinSize: 'В группе игроков больше, чем мест в команде для Онлайна',
+        modalTitle: '⚔️ ПРИГЛАШЕНИЕ В КОМАНДУ',
+        acceptBtn: '✅ ПРИНЯТЬ',
+        declineBtn: '❌ ОТКЛОНИТЬ',
+        mute5MinBtn: '🔕 ЗАГЛУШИТЬ НА 5 МИНУТ',
+        modePrefix: 'Режим',
+        defaultModeLabel: 'Командная битва 1v1–4v4',
+        mutedToastPrefix: 'Приглашения заглушены на 5 минут от',
       },
       voting: {
         title: 'ГОЛОСОВАНИЕ ЗА ПРАВИЛА',
@@ -2036,8 +2060,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
           desc: 'Съешь 4 единицы фастфуда на арене. Помни: если твой вес упадёт до 40 кг или ниже — ты проиграешь!',
         },
         3: {
-          title: 'Шаг 3/5: Овощной яд (×1.5) и Очищение',
-          desc: 'Поймай 2 тренировочных арбуза (урон растёт ×1.5: 10 → 15 кг), затем очистись Мега-Колой ИЛИ съешь 3 бургера подряд!',
+          title: 'Шаг 3/5: Овощной яд (до ×2.5) и Очищение',
+          desc: 'Поймай 2 тренировочных арбуза (8 → 11 кг, до ×2.5). 2 фастфуда сбрасывают цепь, а Мега-Кола или 3-й бургер снимают яд!',
         },
         4: {
           title: 'Шаг 4/5: Ударная волна!',
@@ -2907,6 +2931,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       fullCollectionProgress: 'SKINS COLLECTED',
       claimMasterPetBtn: '🪩 CLAIM EXOTIC PET «DISCO BALL»',
       masterPetClaimedBadge: '🪩 EXOTIC PET «DISCO BALL» UNLOCKED!',
+      secretPetName: '??? (Secret Pet)',
+      secretPetDesc: 'Classified Exotic Pet! Collect all 32 skins in the game to reveal what it is and what buffs it grants.',
+      secretPetClaimBtn: '🔒 CLAIM SECRET EXOTIC PET',
+      secretPetShopHint: 'Collect 32/32 skins in the Index to declassify this secret pet!',
+      secretPetRevealTitle: 'DECLASSIFIED! EXOTIC PET UNLOCKED!',
       tabPrefix: 'Index',
       skinsCollected: 'Skins collected',
       claimCharRewardBtn: '🎁 CLAIM REWARD (+25,000 🪙)',
@@ -3220,6 +3249,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         inviteBannerTitle: 'Party Invite!',
         locked1v1InParty2: 'Party of 2: 1v1 is only available in Custom Game',
         lockedMinSize: 'Your party size exceeds team slots for Online matchmaking',
+        modalTitle: '⚔️ TEAM INVITATION',
+        acceptBtn: '✅ ACCEPT',
+        declineBtn: '❌ DECLINE',
+        mute5MinBtn: '🔕 MUTE FOR 5 MINUTES',
+        modePrefix: 'Mode',
+        defaultModeLabel: 'Team Battle 1v1–4v4',
+        mutedToastPrefix: 'Muted invites for 5 minutes from',
       },
       voting: {
         title: 'VOTE FOR MATCH RULES',
@@ -3304,8 +3340,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
           desc: 'Eat 4 fast-food items on the platform. Watch out: dropping to 40 kg or lower means instant defeat!',
         },
         3: {
-          title: 'Step 3/5: Veggie Poison (×1.5) & Cleanse',
-          desc: 'Take 2 training watermelon hits (damage scales ×1.5: 10 → 15 kg), then cleanse via Mega-Cola OR 3 burgers in a row!',
+          title: 'Step 3/5: Veggie Poison (up to ×2.5) & Cleanse',
+          desc: 'Take 2 training watermelon hits (8 → 11 kg, up to ×2.5). 2 fast-foods reset the chain; Mega-Cola or a 3rd burger clears poison!',
         },
         4: {
           title: 'Step 4/5: Dodge the Shockwave!',
@@ -4175,6 +4211,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       fullCollectionProgress: 'ASPECTOS REUNIDOS',
       claimMasterPetBtn: '🪩 RECLAMAR MASCOTA EXÓTICA «BOLA DISCO»',
       masterPetClaimedBadge: '🪩 ¡MASCOTA EXÓTICA «BOLA DISCO» DESBLOQUEADA!',
+      secretPetName: '??? (Mascota Secreta)',
+      secretPetDesc: '¡Mascota Exótica clasificada! Reúne los 32 aspectos del juego para revelar cuál es y qué bonos otorga.',
+      secretPetClaimBtn: '🔒 RECLAMAR MASCOTA EXÓTICA SECRETA',
+      secretPetShopHint: '¡Reúne 32/32 aspectos en el Índice para desclasificar esta mascota!',
+      secretPetRevealTitle: '¡DESCLASIFICADO! ¡MASCOTA EXÓTICA DESBLOQUEADA!',
       tabPrefix: 'Índice',
       skinsCollected: 'Aspectos reunidos',
       claimCharRewardBtn: '🎁 RECLAMAR PREMIO (+25,000 🪙)',
@@ -4488,6 +4529,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         inviteBannerTitle: '¡Invitación a grupo!',
         locked1v1InParty2: 'Grupo de 2: 1v1 solo está disponible en Partida Privada',
         lockedMinSize: 'Tu grupo supera los cupos de equipo para Online',
+        modalTitle: '⚔️ INVITACIÓN AL EQUIPO',
+        acceptBtn: '✅ ACEPTAR',
+        declineBtn: '❌ RECHAZAR',
+        mute5MinBtn: '🔕 SILENCIAR 5 MINUTOS',
+        modePrefix: 'Modo',
+        defaultModeLabel: 'Batalla por Equipos 1v1–4v4',
+        mutedToastPrefix: 'Invitaciones silenciadas 5 minutos de',
       },
       voting: {
         title: 'VOTACIÓN DE REGLAS',
@@ -4572,8 +4620,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
           desc: 'Come 4 comidas rápidas en la arena. Recuerda: ¡bajar a 40 kg o menos significa derrota inmediata!',
         },
         3: {
-          title: 'Paso 3/5: Veneno Vegetal (×1.5) y Limpieza',
-          desc: 'Recibe 2 sandías de práctica (el daño escala ×1.5: 10 → 15 kg), luego límpiate con Mega-Cola O 3 hamburguesas seguidas.',
+          title: 'Paso 3/5: Veneno Vegetal (hasta ×2.5) y Limpieza',
+          desc: 'Recibe 2 sandías de práctica (8 → 11 kg, hasta ×2.5). 2 comidas rápidas reinician la cadena; Mega-Cola o la 3.ª limpia el veneno.',
         },
         4: {
           title: 'Paso 4/5: ¡Esquiva la Onda de Choque!',

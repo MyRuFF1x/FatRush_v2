@@ -47,7 +47,6 @@ import {
   GameMode,
   Language,
   LobbyInviteItem,
-  PartyInviteItem,
   PartyState,
   ProjectedMainLobbyTag,
   SaveData,
@@ -78,12 +77,9 @@ interface TitleLobbyProps {
   clanInvitesCount?: number;
   canClaimCalendar?: boolean;
   incomingLobbyInvite?: LobbyInviteItem | null;
-  incomingPartyInvite?: PartyInviteItem | null;
   party?: PartyState | null;
   onAcceptLobbyInvite?: (invite: LobbyInviteItem) => void;
   onDismissLobbyInvite?: (invite: LobbyInviteItem) => void;
-  onAcceptPartyInvite?: (invite: PartyInviteItem) => void;
-  onDismissPartyInvite?: (invite: PartyInviteItem) => void;
   onLeaveParty?: () => void;
   onOpenOwnProfile?: () => void;
   onStart: () => void;
@@ -122,12 +118,9 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   clanInvitesCount = 0,
   canClaimCalendar = false,
   incomingLobbyInvite,
-  incomingPartyInvite,
   party,
   onAcceptLobbyInvite,
   onDismissLobbyInvite,
-  onAcceptPartyInvite,
-  onDismissPartyInvite,
   onLeaveParty,
   onOpenOwnProfile,
   onStart,
@@ -742,36 +735,6 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   {dict.online.party.leaveParty}
                 </button>
               )}
-            </div>
-          )}
-
-          {incomingPartyInvite && (
-            <div className="pointer-events-auto bg-slate-950/95 border-2 border-emerald-400 rounded-2xl px-4 py-2 shadow-2xl flex items-center gap-3 max-w-md">
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-black uppercase text-emerald-300">
-                  {dict.online.party.inviteBannerTitle}
-                </div>
-                <div className="text-xs sm:text-sm font-bold text-white truncate">
-                  {incomingPartyInvite.fromNickname} · {dict.online.party.membersCount}:{' '}
-                  {incomingPartyInvite.memberCount}/4
-                </div>
-              </div>
-              <button
-                type="button"
-                onMouseEnter={playHoverSound}
-                onClick={() => onAcceptPartyInvite?.(incomingPartyInvite)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs uppercase cursor-pointer"
-              >
-                {dict.friends.inviteJoinBtn}
-              </button>
-              <button
-                type="button"
-                onMouseEnter={playHoverSound}
-                onClick={() => onDismissPartyInvite?.(incomingPartyInvite)}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
-              >
-                {dict.friends.inviteDismissBtn}
-              </button>
             </div>
           )}
 

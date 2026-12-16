@@ -39,7 +39,14 @@ async function bootstrap() {
     socket.on(
       'identity:register',
       (
-        payload: { nickname?: unknown; characterId?: unknown; skinId?: unknown; clanTag?: unknown },
+        payload: {
+          nickname?: unknown;
+          characterId?: unknown;
+          skinId?: unknown;
+          clanTag?: unknown;
+          trophies?: unknown;
+          modeLabel?: unknown;
+        },
         cb?: (res: unknown) => void,
       ) => {
         const res = roomManager.registerIdentity(socket.id, payload ?? {});

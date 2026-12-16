@@ -115,7 +115,7 @@ export const GAME_CONSTANTS = {
   MAP_EVENT_MAX_INTERVAL_SEC: 45,
   ENDLESS_JUMP_COST: 1.5,
   ENDLESS_SPRINT_COST_PER_SEC: 2.0,
-  VEGGIE_POISON_BASE_DAMAGE: 10,
+  VEGGIE_POISON_BASE_DAMAGE: 4,
   CLEANSE_STREAK_TARGET: 3,
   RIM_COLLAPSE_WEIGHT_THRESHOLD: 300,
   RIM_COLLAPSE_TIME_THRESHOLD: 120,
@@ -821,11 +821,11 @@ export const SKINS: SkinDef[] = [
     characterId: 'svyatik',
     rarity: 'common',
     price: 0,
-    primaryColor: 0x2c2422,
-    secondaryColor: 0x2d3a4b,
+    primaryColor: 0x111827,
+    secondaryColor: 0x1e3a5f,
     skinTone: 0xffd7be,
-    accentColor: 0xe2e8f0,
-    hairColor: 0xcab38b,
+    accentColor: 0xf43f5e,
+    hairColor: 0x5c3419,
     accessory: 'none',
   },
   {
@@ -1135,14 +1135,14 @@ export const JUNK_FOODS: JunkFoodDef[] = [
 ];
 
 export const HEALTHY_FOODS: HealthyFoodDef[] = [
-  { id: 'apple', weightLoss: 4, knockback: 9, speed: 10.5, radius: 0.62, spawnWeight: 20, policy: 'direct' },
-  { id: 'banana', weightLoss: 4, knockback: 8.5, speed: 11.5, radius: 0.62, spawnWeight: 16, policy: 'curve' },
-  { id: 'carrot', weightLoss: 5, knockback: 10, speed: 13.5, radius: 0.6, spawnWeight: 18, policy: 'direct' },
-  { id: 'broccoli', weightLoss: 7, knockback: 12.5, speed: 9.5, radius: 0.78, spawnWeight: 14, policy: 'lob' },
-  { id: 'watermelon', weightLoss: 10, knockback: 15.5, speed: 8.5, radius: 0.95, spawnWeight: 9, policy: 'lob' },
-  { id: 'tomato', weightLoss: 4, knockback: 8.5, speed: 12, radius: 0.58, spawnWeight: 16, policy: 'burst' },
-  { id: 'cucumber', weightLoss: 5, knockback: 9.5, speed: 13, radius: 0.6, spawnWeight: 15, policy: 'direct' },
-  { id: 'grape', weightLoss: 3, knockback: 7.5, speed: 12.5, radius: 0.58, spawnWeight: 14, policy: 'curve' },
+  { id: 'apple', weightLoss: 3, knockback: 9, speed: 10.5, radius: 0.62, spawnWeight: 20, policy: 'direct' },
+  { id: 'banana', weightLoss: 3, knockback: 8.5, speed: 11.5, radius: 0.62, spawnWeight: 16, policy: 'curve' },
+  { id: 'carrot', weightLoss: 4, knockback: 10, speed: 13.5, radius: 0.6, spawnWeight: 18, policy: 'direct' },
+  { id: 'broccoli', weightLoss: 5, knockback: 12.5, speed: 9.5, radius: 0.78, spawnWeight: 14, policy: 'lob' },
+  { id: 'watermelon', weightLoss: 8, knockback: 15.5, speed: 8.5, radius: 0.95, spawnWeight: 9, policy: 'lob' },
+  { id: 'tomato', weightLoss: 3, knockback: 8.5, speed: 12, radius: 0.58, spawnWeight: 16, policy: 'burst' },
+  { id: 'cucumber', weightLoss: 4, knockback: 9.5, speed: 13, radius: 0.6, spawnWeight: 15, policy: 'direct' },
+  { id: 'grape', weightLoss: 2, knockback: 7.5, speed: 12.5, radius: 0.58, spawnWeight: 14, policy: 'curve' },
 ];
 
 export const POWERUPS: PowerUpType[] = ['shield', 'magnet', 'slowmo', 'double'];

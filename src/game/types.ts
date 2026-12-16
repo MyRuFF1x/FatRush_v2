@@ -892,6 +892,11 @@ export interface PartyInviteItem {
   id: string;
   fromNickname: string;
   fromNicknameLower: string;
+  fromCharacterId?: CharacterId;
+  fromSkinId?: string;
+  fromClanTag?: string | null;
+  fromTrophies?: number;
+  modeLabel?: string | null;
   partyId: string;
   memberCount: number;
   ts: number;

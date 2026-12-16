@@ -3368,10 +3368,13 @@ export class GameEngine {
     if (item.def.id === 'burger' || isGolden) this.burgersEaten += 1;
     if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
 
-    // Endless progressive poison cleanse: 3 fast-food items in a row
+    // Endless progressive poison cleanse: 2 fast-foods reset chain multiplier, 3rd clears poison debuff
     if (this.state === 'playing' && (this.mode === 'endless' || this.tutorialMode) && this.poisonChain > 0) {
       this.cleanseStreak += 1;
-      if (this.cleanseStreak >= GAME_CONSTANTS.CLEANSE_STREAK_TARGET) {
+      if (this.cleanseStreak === 2 && this.poisonChain > 1) {
+        this.poisonChain = 1;
+        this.spawnPopup('CHAIN RESET!', '#38bdf8', item.x, 2.1, item.z);
+      } else if (this.cleanseStreak >= GAME_CONSTANTS.CLEANSE_STREAK_TARGET) {
         this.poisonChain = 0;
         this.cleanseStreak = 0;
         activeRig?.setPoisonAuraVisible(false);
@@ -3774,7 +3777,7 @@ export class GameEngine {
     if (!isOnline && (this.mode === 'endless' || this.tutorialMode) && !titanActive) {
       this.poisonChain += 1;
       this.cleanseStreak = 0;
-      hitLoss = computeVeggieComboDamage(this.poisonChain);
+      hitLoss = computeVeggieComboDamage(this.poisonChain, pr.def.weightLoss);
       if (this.poisonChain >= 2) {
         activeRig?.setPoisonAuraVisible(true);
       }

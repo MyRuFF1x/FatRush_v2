@@ -23,6 +23,17 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import {
+  Database,
+  getDatabase,
+  onDisconnect as rtdbOnDisconnect,
+  onValue as rtdbOnValue,
+  ref as rtdbRef,
+  remove as rtdbRemove,
+  set as rtdbSet,
+  get as rtdbGet,
+  update as rtdbUpdate,
+} from 'firebase/database';
 import { CLAN_CONSTANTS, PETS, SKINS, TRAILS } from './data';
 import { mergeSaveData, SaveSystem } from './SaveSystem';
 import {
@@ -52,14 +63,20 @@ import {
   TrailId,
 } from './types';
 
+const viteEnv =
+  ((import.meta as unknown as { env?: Record<string, string | undefined> })?.env) ?? {};
+
 const firebaseConfig = {
-  apiKey: "AIzaSyDlumRUJMZpQ7kFGfjodw21k56oEabgdgU",
-  authDomain: "fatrush.firebaseapp.com",
-  projectId: "fatrush",
-  storageBucket: "fatrush.firebasestorage.app",
-  messagingSenderId: "819128769882",
-  appId: "1:819128769882:web:20760b58cebbc7805f2763",
-  measurementId: "G-R8NKW3FTMW",
+  apiKey: viteEnv.VITE_FIREBASE_API_KEY || '',
+  authDomain: viteEnv.VITE_FIREBASE_AUTH_DOMAIN || '',
+  databaseURL:
+    viteEnv.VITE_FIREBASE_DATABASE_URL ||
+    'https://fatrush-default-rtdb.europe-west1.firebasedatabase.app',
+  projectId: viteEnv.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: viteEnv.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId: viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: viteEnv.VITE_FIREBASE_APP_ID || '',
+  measurementId: viteEnv.VITE_FIREBASE_MEASUREMENT_ID || '',
 };
 
 const CLOUD_SESSION_KEY = 'fat_rush_cloud_session_v1';
@@ -91,6 +108,7 @@ function withFirestoreTimeout<T>(
 
 let firebaseApp: FirebaseApp | null = null;
 let firestoreDb: Firestore | null = null;
+let realtimeDb: Database | null = null;
 let quotaCooldownUntil = 0;
 let quotaCooldownHydrated = false;
 let networkDisabledByQuota = false;
@@ -314,6 +332,29 @@ export function getDb(): Firestore {
   }
   return firestoreDb;
 }
+
+export function getRtdb(): Database {
+  if (!isFirebaseConfigured()) {
+    throw new Error('Firebase is not configured');
+  }
+  if (!firebaseApp) {
+    firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+  }
+  if (!realtimeDb) {
+    realtimeDb = getDatabase(firebaseApp, firebaseConfig.databaseURL);
+  }
+  return realtimeDb;
+}
+
+export {
+  rtdbRef,
+  rtdbSet,
+  rtdbGet,
+  rtdbUpdate,
+  rtdbRemove,
+  rtdbOnValue,
+  rtdbOnDisconnect,
+};
 
 interface StoredCloudSession {
   nicknameLower: string;

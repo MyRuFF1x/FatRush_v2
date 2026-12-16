@@ -206,6 +206,8 @@ interface RegisteredIdentity {
   characterId: CharacterId;
   skinId: string;
   clanTag: string | null;
+  trophies: number;
+  modeLabel: string | null;
 }
 
 interface InternalRoom {
@@ -483,6 +485,8 @@ export class RoomManager {
       characterId?: unknown;
       skinId?: unknown;
       clanTag?: unknown;
+      trophies?: unknown;
+      modeLabel?: unknown;
     },
   ): { ok: boolean; party: PartyState | null } {
     const nickname = sanitizeNickname(payload.nickname);
@@ -491,6 +495,14 @@ export class RoomManager {
     const characterId = validateCharacter(payload.characterId);
     const skinId = validateSkin(payload.skinId, characterId);
     const clanTag = validateClanTag(payload.clanTag);
+    const trophies =
+      typeof payload.trophies === 'number' && Number.isFinite(payload.trophies)
+        ? Math.max(0, Math.round(payload.trophies))
+        : 0;
+    const modeLabel =
+      typeof payload.modeLabel === 'string' && payload.modeLabel.trim().length > 0
+        ? payload.modeLabel.trim().slice(0, 48)
+        : null;
 
     const prevId = this.identities.get(socketId);
     if (prevId && prevId.nicknameLower !== nicknameLower) {
@@ -503,6 +515,8 @@ export class RoomManager {
       characterId,
       skinId,
       clanTag,
+      trophies,
+      modeLabel,
     });
     this.nickToSocket.set(nicknameLower, socketId);
 
@@ -597,6 +611,11 @@ export class RoomManager {
       id: randomUUID(),
       fromNickname: sender.nickname,
       fromNicknameLower: sender.nicknameLower,
+      fromCharacterId: sender.characterId,
+      fromSkinId: sender.skinId,
+      fromClanTag: sender.clanTag,
+      fromTrophies: sender.trophies,
+      modeLabel: sender.modeLabel,
       partyId: party.id,
       memberCount: party.members.length,
       ts: Date.now(),
@@ -2856,7 +2875,9 @@ export class RoomManager {
         if (item.def.id === 'burger' || isGolden) picker.burgersEaten += 1;
         if (picker.poisonChain > 0) {
           picker.cleanseStreak += 1;
-          if (picker.cleanseStreak >= GAME_CONSTANTS.CLEANSE_STREAK_TARGET) {
+          if (picker.cleanseStreak === 2 && picker.poisonChain > 1) {
+            picker.poisonChain = 1;
+          } else if (picker.cleanseStreak >= GAME_CONSTANTS.CLEANSE_STREAK_TARGET) {
             picker.poisonChain = 0;
             picker.cleanseStreak = 0;
             room.pendingEvents.push({
@@ -3104,7 +3125,10 @@ export class RoomManager {
           const hitPetBuffs = getPetGameplayBuffs(hitPlayer.petId);
           const comboLoss = Math.max(
             1,
-            Math.round(computeVeggieComboDamage(hitPlayer.poisonChain) * hitPetBuffs.weightLossMult),
+            Math.round(
+              computeVeggieComboDamage(hitPlayer.poisonChain, pr.def.weightLoss) *
+                hitPetBuffs.weightLossMult,
+            ),
           );
           hitPlayer.weight = clampWeight(hitPlayer.weight - comboLoss);
           hitPlayer.combo = 0;

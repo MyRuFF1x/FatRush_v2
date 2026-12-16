@@ -648,11 +648,17 @@ test('fortune wheel uses 8 ordered sectors and keybindings format/persist across
   assert.equal(TRANSLATIONS.ru.leaderboardLabels.clansTab, 'Топ Кланов');
 });
 
-test('progressive veggie poison chain scales x1.5 (10 -> 15 -> 23 -> 35 kg), 3-burger cleanse & tutorial reward match spec', () => {
-  assert.equal(computeVeggieComboDamage(1), 10);
-  assert.equal(computeVeggieComboDamage(2), 15);
-  assert.equal(computeVeggieComboDamage(3), 23);
-  assert.equal(computeVeggieComboDamage(4), 35);
+test('rebalanced veggie poison chain caps multiplier at x2.5 and watermelon at 18 kg', () => {
+  assert.equal(computeVeggieComboDamage(1), 4);
+  assert.equal(computeVeggieComboDamage(2), 6);
+  assert.equal(computeVeggieComboDamage(3), 7);
+  assert.equal(computeVeggieComboDamage(4), 9);
+  assert.equal(computeVeggieComboDamage(5), 10);
+  assert.equal(computeVeggieComboDamage(9), 10);
+  assert.equal(computeVeggieComboDamage(1, 8), 8);
+  assert.equal(computeVeggieComboDamage(2, 8), 11);
+  assert.equal(computeVeggieComboDamage(5, 8), 18);
+  assert.equal(computeVeggieComboDamage(9, 8), 18);
   assert.equal(GAME_CONSTANTS.CLEANSE_STREAK_TARGET, 3);
   assert.equal(GAME_CONSTANTS.TUTORIAL_REWARD_COINS, 300);
   assert.equal(GAME_CONSTANTS.MIN_WEIGHT, 40);

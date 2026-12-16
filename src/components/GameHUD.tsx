@@ -20,7 +20,12 @@ import {
 import { AudioEngine } from '../game/Audio';
 import { CHARACTERS, DEFAULT_KEYBINDINGS, EMOTES, GAME_CONSTANTS, SKIN_ABILITIES } from '../game/data';
 import { TRANSLATIONS } from '../game/i18n';
-import { computeComboMultiplier, formatKeyCodeLabel, getEmoteDisplayKey } from '../game/rules';
+import {
+  computeComboMultiplier,
+  computeVeggieChainMultiplier,
+  formatKeyCodeLabel,
+  getEmoteDisplayKey,
+} from '../game/rules';
 import { ensureThumbnailsGenerated, getSkinThumbnail } from '../game/SkinThumbnails';
 import {
   ComicPopup,
@@ -296,7 +301,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             >
               {(hud.poisonChain ?? 0) >= 2 && (
                 <div className="text-[10px] sm:text-xs font-black text-lime-300 leading-tight">
-                  {dict.hud.poisonComboPrefix} x{hud.poisonChain} ({dict.hud.poisonNextHit} -{hud.nextPoisonDamage} {dict.hud.kg}!)
+                  {dict.hud.poisonComboPrefix} x{hud.poisonChain} (×
+                  {Number(computeVeggieChainMultiplier(hud.poisonChain ?? 1).toFixed(2))}) (
+                  {dict.hud.poisonNextHit} -{hud.nextPoisonDamage} {dict.hud.kg}!)
                 </div>
               )}
               <div className="text-[10px] sm:text-[11px] font-extrabold text-cyan-300 mt-0.5 tabular-nums">

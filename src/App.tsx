@@ -23,6 +23,7 @@ import {
   OnlineMatchOverlay,
   OnlineResultsModal,
 } from './components/OnlineModals';
+import { PartyInviteModal } from './components/PartyInviteModal';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { PromoCodeModal } from './components/PromoCodeModal';
 import { SplashScreen } from './components/SplashScreen';
@@ -62,6 +63,7 @@ import {
   assignTeamInFirestoreRoom,
   buildOnlineRoomSnapshot,
   createFirestoreRoom,
+  findEarlierOnlineRoomAndMigrate,
   findOrCreateOnlineFirestoreRoom,
   finishMatchInFirestoreRoom,
   generatePlayerId,
@@ -284,6 +286,9 @@ export default function App() {
   }>({ total: 0, bySender: {} });
   const [party, setParty] = useState<PartyState | null>(null);
   const [incomingPartyInvite, setIncomingPartyInvite] = useState<PartyInviteItem | null>(null);
+  const mutedPartyInvitersRef = useRef<Map<string, number>>(new Map());
+  const [partyMuteToast, setPartyMuteToast] = useState<string | null>(null);
+  const partyMuteToastTimerRef = useRef<number | null>(null);
 
   // Cloud auth, presence, friends & invites + Startup Splash
   const isAutostartRef = useRef<boolean>(
@@ -586,6 +591,9 @@ export default function App() {
       const curSave = saveRef.current;
       const nick = curSave.nickname || cloudProfileRef.current?.nickname || '';
       if (nick.trim().length >= 2) {
+        const modeLabel = onlineRoomRef.current?.teamFormat
+          ? `${onlineRoomRef.current.teamFormat.toUpperCase()} · ${TRANSLATIONS[curSave.language].online.onlineHubTitle}`
+          : TRANSLATIONS[curSave.language].online.party.defaultModeLabel;
         socket.emit(
           'identity:register',
           {
@@ -593,6 +601,8 @@ export default function App() {
             characterId: curSave.selectedCharacter,
             skinId: curSave.selectedSkins[curSave.selectedCharacter],
             clanTag: curSave.clanTag ?? null,
+            trophies: curSave.trophies ?? 0,
+            modeLabel,
           },
           (regRes: { ok?: boolean; party?: PartyState | null }) => {
             if (regRes?.party !== undefined) setParty(regRes.party ?? null);
@@ -606,6 +616,14 @@ export default function App() {
     });
 
     socket.on('party:invite', (invite: PartyInviteItem) => {
+      const key = (invite.fromNicknameLower || invite.fromNickname || '').trim().toLowerCase();
+      const mutedUntil = key ? (mutedPartyInvitersRef.current.get(key) ?? 0) : 0;
+      if (mutedUntil > Date.now()) {
+        return;
+      }
+      if (key && mutedUntil > 0) {
+        mutedPartyInvitersRef.current.delete(key);
+      }
       setIncomingPartyInvite(invite);
     });
 
@@ -709,6 +727,74 @@ export default function App() {
 
     return () => window.clearInterval(id);
   }, [onlineRoom?.code, onlineRoom?.phase, onlineSelfId]);
+
+  // Every 1.5s while alone in an open online queue room, merge into an earlier open room if one appeared
+  const onlineHumanCount = (onlineRoom?.players ?? []).filter(
+    (p) => !p.isBot && !p.spectator,
+  ).length;
+  useEffect(() => {
+    if (
+      gameState !== 'online_lobby' ||
+      !onlineRoom ||
+      onlineRoom.phase !== 'lobby' ||
+      onlineRoom.matchType !== 'online' ||
+      !onlineSelfId ||
+      onlineHumanCount > 1
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    const pollId = window.setInterval(() => {
+      if (cancelled || inFlight) return;
+      const docSnap = firestoreRoomDocRef.current;
+      if (
+        !docSnap ||
+        docSnap.phase !== 'lobby' ||
+        docSnap.matchType !== 'online' ||
+        (docSnap.players ?? []).filter((p) => !p.isBot && !p.spectator).length > 1
+      ) {
+        return;
+      }
+
+      inFlight = true;
+      void findEarlierOnlineRoomAndMigrate({
+        currentCode: docSnap.code,
+        currentCreatedAt: docSnap.createdAt ?? Date.now(),
+        format: docSnap.format,
+        player: {
+          ...buildLocalPlayerProfile(),
+          playerId: onlineSelfId,
+        },
+      })
+        .then((res) => {
+          if (!cancelled && res.migrated && res.code && res.playerId && res.snapshot) {
+            attachToFirestoreRoom(res.code, res.playerId, res.snapshot);
+          }
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(pollId);
+    };
+  }, [
+    attachToFirestoreRoom,
+    buildLocalPlayerProfile,
+    gameState,
+    onlineHumanCount,
+    onlineRoom,
+    onlineSelfId,
+  ]);
+
+  // Global first-gesture audio unlock & lobby music kickoff
+  useEffect(() => {
+    return AudioEngine.bindGlobalUnlock();
+  }, []);
 
   // Leave Firestore room cleanly if tab/window closes
   useEffect(() => {
@@ -914,6 +1000,7 @@ export default function App() {
     const sendPulse = () => {
       if (document.hidden) return;
       const st = gameStateRef.current;
+      if (st === 'online_playing') return;
       const inLobbyOrMatch = st.startsWith('online_');
       const code = inLobbyOrMatch ? (onlineRoomRef.current?.code ?? null) : null;
       heartbeatPresence(cloudNick, inLobbyOrMatch ? 'in_lobby' : 'online', code);
@@ -962,6 +1049,7 @@ export default function App() {
     }
     const timer = window.setTimeout(() => {
       const st = gameStateRef.current;
+      if (st === 'online_playing') return;
       const inLobbyOrMatch = st.startsWith('online_');
       const code = inLobbyOrMatch ? (onlineRoomRef.current?.code ?? null) : null;
       syncProfileToCloud(
@@ -979,14 +1067,27 @@ export default function App() {
     const nick = (cloudProfile?.nickname || save.nickname || '').trim();
     if (nick.length < 2) return;
     if (socketRef.current?.connected) {
+      const modeLabel = onlineRoomRef.current?.teamFormat
+        ? `${onlineRoomRef.current.teamFormat.toUpperCase()} · ${TRANSLATIONS[save.language].online.onlineHubTitle}`
+        : TRANSLATIONS[save.language].online.party.defaultModeLabel;
       socketRef.current.emit('identity:register', {
         nickname: nick,
         characterId: save.selectedCharacter,
         skinId: save.selectedSkins[save.selectedCharacter],
         clanTag: save.clanTag ?? null,
+        trophies: save.trophies ?? 0,
+        modeLabel,
       });
     }
-  }, [cloudProfile, save.nickname, save.selectedCharacter, save.selectedSkins, save.clanTag]);
+  }, [
+    cloudProfile,
+    save.nickname,
+    save.selectedCharacter,
+    save.selectedSkins,
+    save.clanTag,
+    save.trophies,
+    save.language,
+  ]);
 
   // Sync audio volume/mute settings independently so toggling audio never touches 3D engine state
   useEffect(() => {
@@ -1551,13 +1652,19 @@ export default function App() {
         return { ok: false, reason: 'NOT_ONLINE' };
       }
       await new Promise<void>((resolve) => {
+        const curSave = saveRef.current;
+        const modeLabel = onlineRoomRef.current?.teamFormat
+          ? `${onlineRoomRef.current.teamFormat.toUpperCase()} · ${TRANSLATIONS[curSave.language].online.onlineHubTitle}`
+          : TRANSLATIONS[curSave.language].online.party.defaultModeLabel;
         sock.emit(
           'identity:register',
           {
             nickname: nick,
-            characterId: saveRef.current.selectedCharacter,
-            skinId: saveRef.current.selectedSkins[saveRef.current.selectedCharacter],
-            clanTag: saveRef.current.clanTag ?? null,
+            characterId: curSave.selectedCharacter,
+            skinId: curSave.selectedSkins[curSave.selectedCharacter],
+            clanTag: curSave.clanTag ?? null,
+            trophies: curSave.trophies ?? 0,
+            modeLabel,
           },
           () => resolve(),
         );
@@ -1584,6 +1691,24 @@ export default function App() {
   const handleDismissPartyInvite = useCallback((_invite: PartyInviteItem) => {
     AudioEngine.playClick();
     setIncomingPartyInvite(null);
+  }, []);
+
+  const handleMutePartyInvite = useCallback((invite: PartyInviteItem) => {
+    AudioEngine.playClick();
+    const key = (invite.fromNicknameLower || invite.fromNickname || '').trim().toLowerCase();
+    if (key) {
+      mutedPartyInvitersRef.current.set(key, Date.now() + 5 * 60 * 1000);
+    }
+    setIncomingPartyInvite(null);
+    const dict = TRANSLATIONS[saveRef.current.language];
+    setPartyMuteToast(`${dict.online.party.mutedToastPrefix} ${invite.fromNickname}`);
+    if (partyMuteToastTimerRef.current !== null) {
+      window.clearTimeout(partyMuteToastTimerRef.current);
+    }
+    partyMuteToastTimerRef.current = window.setTimeout(() => {
+      setPartyMuteToast(null);
+      partyMuteToastTimerRef.current = null;
+    }, 3200);
   }, []);
 
   const handleLeaveParty = useCallback(() => {
@@ -1733,7 +1858,6 @@ export default function App() {
           clanInvitesCount={clanInvites.length}
           canClaimCalendar={getNormalizedCalendarState(save).canClaimToday}
           incomingLobbyInvite={lobbyInvites[0] ?? null}
-          incomingPartyInvite={incomingPartyInvite}
           party={party}
           onOpenOwnProfile={() => {
             const nick = cloudProfile?.nickname || save.nickname;
@@ -1744,8 +1868,6 @@ export default function App() {
           }}
           onAcceptLobbyInvite={handleAcceptLobbyInvite}
           onDismissLobbyInvite={handleDismissLobbyInvite}
-          onAcceptPartyInvite={handleAcceptPartyInvite}
-          onDismissPartyInvite={handleDismissPartyInvite}
           onLeaveParty={handleLeaveParty}
           onStart={handleStartGame}
           onOpenOnline={() => {
@@ -2683,6 +2805,27 @@ export default function App() {
       {/* Fullscreen Two-Stage Startup Splash Screen */}
       {showSplash && (
         <SplashScreen lang={save.language} onComplete={() => setShowSplash(false)} />
+      )}
+
+      {/* Fullscreen Brawl Stars-style Party Invitation Overlay */}
+      {incomingPartyInvite && (
+        <PartyInviteModal
+          invite={incomingPartyInvite}
+          lang={save.language}
+          onAccept={handleAcceptPartyInvite}
+          onDecline={handleDismissPartyInvite}
+          onMute5Min={handleMutePartyInvite}
+        />
+      )}
+
+      {/* In-app Party Mute Notice Toast */}
+      {partyMuteToast && (
+        <div
+          data-testid="party-mute-toast"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[80] px-4 py-2.5 rounded-2xl bg-slate-950/95 border-2 border-slate-500 text-slate-100 font-black text-xs sm:text-sm shadow-2xl pointer-events-none"
+        >
+          🔕 {partyMuteToast}
+        </div>
       )}
 
       {/* Dramatic 1.5s Full Progress Reset Overlay */}

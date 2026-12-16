@@ -333,7 +333,24 @@ export class ProceduralAudioEngine {
 
   unlock() {
     const ctx = this.ensureContext();
-    if (!ctx || this.settings.muted || this.settings.musicVolume <= 0.01) return;
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          this.applyGains();
+          if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
+          if (this.podiumActive && this.podiumTimer === null) {
+            this.startPodiumLookaheadLoop();
+            return;
+          }
+          if (this.musicWanted && !this.danceActive && this.musicTimer === null) {
+            this.startLookaheadLoop();
+          }
+        })
+        .catch(() => {});
+    }
+    if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
     if (this.podiumActive && this.podiumTimer === null) {
       this.startPodiumLookaheadLoop();
       return;
@@ -341,6 +358,62 @@ export class ProceduralAudioEngine {
     if (this.musicWanted && !this.danceActive && this.musicTimer === null) {
       this.startLookaheadLoop();
     }
+  }
+
+  bindGlobalUnlock(): () => void {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return () => {};
+    }
+    const events: Array<'pointerdown' | 'keydown' | 'touchstart' | 'click'> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'click',
+    ];
+    let unlocked = false;
+
+    const cleanup = () => {
+      for (const evt of events) {
+        window.removeEventListener(evt, onFirstInteraction, true);
+      }
+    };
+
+    const onFirstInteraction = () => {
+      if (unlocked) return;
+      unlocked = true;
+      cleanup();
+      const ctx = this.ensureContext();
+      const resumePromise = ctx && ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : null;
+      if (!this.settings.muted && this.settings.musicVolume > 0.01 && !this.podiumActive) {
+        if (!this.musicWanted) {
+          this.startMusic(this.currentTheme || 'lobby');
+        } else {
+          this.unlock();
+        }
+      } else {
+        this.unlock();
+      }
+      if (resumePromise) {
+        void resumePromise.then(() => {
+          this.applyGains();
+          if (
+            !this.settings.muted &&
+            this.settings.musicVolume > 0.01 &&
+            !this.podiumActive &&
+            !this.danceActive &&
+            this.musicWanted &&
+            this.musicTimer === null
+          ) {
+            this.startLookaheadLoop();
+          }
+        });
+      }
+    };
+
+    for (const evt of events) {
+      window.addEventListener(evt, onFirstInteraction, { once: true, capture: true });
+    }
+    return cleanup;
   }
 
   startMusic(theme: 'lobby' | MapId) {
