@@ -223,6 +223,7 @@ export function createDefaultSave(lang?: Language): SaveData {
     skinResetV2: true,
     claimedIndexCharacters: [],
     claimedIndexMasterPet: false,
+    statusMotto: '',
   };
 }
 
@@ -504,6 +505,8 @@ export function mergeSaveData(
         )
       : [],
     claimedIndexMasterPet: Boolean(parsed.claimedIndexMasterPet),
+    statusMotto:
+      typeof parsed.statusMotto === 'string' ? parsed.statusMotto.trim().slice(0, 60) : '',
     trophies:
       typeof parsed.trophies === 'number' && Number.isFinite(parsed.trophies)
         ? Math.max(0, Math.floor(parsed.trophies))

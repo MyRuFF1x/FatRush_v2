@@ -53,6 +53,7 @@ import {
   subscribeUnreadDirectMessages,
   syncProfileToCloud,
   tryAutoLoginCloudAccount,
+  updatePlayerStatusMotto,
 } from './game/FirebaseService';
 import { GameEngine } from './game/GameEngine';
 import {
@@ -816,6 +817,16 @@ export default function App() {
   useEffect(() => {
     return AudioEngine.bindGlobalUnlock();
   }, []);
+
+  // Ensure lobby music starts cleanly once splash is dismissed and player is in lobby
+  useEffect(() => {
+    if (showSplash) return;
+    if (gameState === 'title' && document.body.dataset.state !== 'title') return;
+    if (gameState === 'title' || gameState === 'online_lobby') {
+      AudioEngine.unlock();
+      AudioEngine.startMusic('lobby');
+    }
+  }, [showSplash, gameState]);
 
   // Leave Firestore room cleanly if tab/window closes
   useEffect(() => {
@@ -2803,6 +2814,11 @@ export default function App() {
           currentUserNickname={cloudProfile?.nickname ?? null}
           currentUserCoins={save.coins}
           currentRoomCode={onlineRoom?.code ?? null}
+          isFriend={Boolean(
+            cloudProfile?.friends?.some(
+              (f) => f.trim().toLowerCase() === profileTarget.nickname.trim().toLowerCase(),
+            ),
+          )}
           isBot={profileTarget.isBot}
           botFallback={profileTarget.botFallback}
           lang={save.language}
@@ -2836,6 +2852,24 @@ export default function App() {
           onCoinsSpent={(newCoins) => {
             updateSave((prev) => ({ ...prev, coins: newCoins }));
           }}
+          onSaveStatusMotto={
+            cloudProfile
+              ? async (motto) => {
+                  const res = await updatePlayerStatusMotto(cloudProfile.nickname, motto);
+                  updateSave((prev) => ({ ...prev, statusMotto: res.statusMotto }));
+                  setCloudProfile((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          statusMotto: res.statusMotto,
+                          saveData: { ...prev.saveData, statusMotto: res.statusMotto },
+                        }
+                      : prev,
+                  );
+                  return res.statusMotto;
+                }
+              : undefined
+          }
         />
       )}
 
@@ -3015,7 +3049,15 @@ export default function App() {
 
       {/* Fullscreen Two-Stage Startup Splash Screen */}
       {showSplash && (
-        <SplashScreen lang={save.language} onComplete={() => setShowSplash(false)} />
+        <SplashScreen
+          lang={save.language}
+          onComplete={() => {
+            AudioEngine.stopSplashAudio();
+            setShowSplash(false);
+            AudioEngine.unlock();
+            AudioEngine.startMusic('lobby');
+          }}
+        />
       )}
 
       {/* Fullscreen Brawl Stars-style Party Invitation Overlay */}

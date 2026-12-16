@@ -78,6 +78,14 @@ export class ProceduralAudioEngine {
   private podiumStep = 0;
   private nextPodiumNoteTime = 0;
 
+  private inSplash = false;
+  private splashAborted = false;
+  private splashTimers = new Set<TimerHandle>();
+  private splashSources = new Set<AudioScheduledSourceNode>();
+  private splashNodes = new Set<AudioNode>();
+  private splashGainParams = new Set<AudioParam>();
+  private pendingGestureCleanup: (() => void) | null = null;
+
   private readonly createContextFn: () => AudioContext | null;
   private readonly setTimeoutFn: (cb: () => void, ms: number) => TimerHandle;
   private readonly clearTimeoutFn: (id: TimerHandle) => void;
@@ -170,6 +178,92 @@ export class ProceduralAudioEngine {
     };
   }
 
+  private registerSplashCleanup(
+    source: AudioScheduledSourceNode,
+    nodesToDisconnect: AudioNode[],
+    gainParams: AudioParam[] = [],
+  ) {
+    this.splashSources.add(source);
+    for (const node of nodesToDisconnect) {
+      this.splashNodes.add(node);
+    }
+    for (const gp of gainParams) {
+      this.splashGainParams.add(gp);
+    }
+    source.onended = () => {
+      source.onended = null;
+      this.splashSources.delete(source);
+      try {
+        source.disconnect();
+      } catch {
+        // Already disconnected
+      }
+      for (const node of nodesToDisconnect) {
+        this.splashNodes.delete(node);
+        try {
+          node.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      }
+      for (const gp of gainParams) {
+        this.splashGainParams.delete(gp);
+      }
+    };
+  }
+
+  beginSplash() {
+    this.stopSplashAudio();
+    this.splashAborted = false;
+    this.inSplash = true;
+    this.stopMusic();
+  }
+
+  stopSplashAudio() {
+    this.inSplash = false;
+    this.splashAborted = true;
+
+    for (const tid of this.splashTimers) {
+      this.clearTimeoutFn(tid);
+    }
+    this.splashTimers.clear();
+
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    for (const gp of this.splashGainParams) {
+      try {
+        (gp as unknown as { cancelScheduledValues?: (t: number) => void }).cancelScheduledValues?.(now);
+        gp.setValueAtTime(0, now);
+      } catch {
+        // Ignore disconnected param errors
+      }
+    }
+    this.splashGainParams.clear();
+
+    for (const src of this.splashSources) {
+      src.onended = null;
+      try {
+        src.stop(now);
+      } catch {
+        // Already stopped
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }
+    this.splashSources.clear();
+
+    for (const node of this.splashNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }
+    this.splashNodes.clear();
+  }
+
   /**
    * Applies click-free attack + exponential decay + zero-crossing release envelope.
    * Returns the safe stop timestamp after amplitude reaches 0.
@@ -239,6 +333,7 @@ export class ProceduralAudioEngine {
     const ctx = this.ctx;
     if (
       !ctx ||
+      this.inSplash ||
       !this.musicWanted ||
       this.danceActive ||
       this.settings.muted ||
@@ -331,15 +426,78 @@ export class ProceduralAudioEngine {
     );
   }
 
+  private armGestureResume(autoStartLobbyIfUnset = false) {
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+      return;
+    }
+    if (this.pendingGestureCleanup) {
+      return;
+    }
+    const events: Array<'pointerdown' | 'keydown' | 'touchstart' | 'click'> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'click',
+    ];
+    let handled = false;
+
+    const cleanup = () => {
+      for (const evt of events) {
+        window.removeEventListener(evt, onGesture, true);
+      }
+      if (this.pendingGestureCleanup === cleanup) {
+        this.pendingGestureCleanup = null;
+      }
+    };
+
+    const resumePlaybackAfterGesture = () => {
+      this.applyGains();
+      if (this.inSplash) return;
+      if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
+      if (this.podiumActive && this.podiumTimer === null) {
+        this.startPodiumLookaheadLoop();
+        return;
+      }
+      if (!this.musicWanted && autoStartLobbyIfUnset && !this.podiumActive) {
+        this.startMusic(this.currentTheme || 'lobby');
+        return;
+      }
+      if (this.musicWanted && !this.danceActive && this.musicTimer === null) {
+        this.startLookaheadLoop();
+      }
+    };
+
+    const onGesture = () => {
+      if (handled) return;
+      handled = true;
+      cleanup();
+      const ctx = this.ensureContext();
+      if (ctx && ctx.state === 'suspended') {
+        void ctx
+          .resume()
+          .then(resumePlaybackAfterGesture)
+          .catch(() => {});
+      } else {
+        resumePlaybackAfterGesture();
+      }
+    };
+
+    this.pendingGestureCleanup = cleanup;
+    for (const evt of events) {
+      window.addEventListener(evt, onGesture, { once: true, capture: true });
+    }
+  }
+
   unlock() {
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
+      this.armGestureResume(false);
       ctx
         .resume()
         .then(() => {
           this.applyGains();
-          if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
+          if (this.inSplash || this.settings.muted || this.settings.musicVolume <= 0.01) return;
           if (this.podiumActive && this.podiumTimer === null) {
             this.startPodiumLookaheadLoop();
             return;
@@ -350,7 +508,7 @@ export class ProceduralAudioEngine {
         })
         .catch(() => {});
     }
-    if (this.settings.muted || this.settings.musicVolume <= 0.01) return;
+    if (this.inSplash || this.settings.muted || this.settings.musicVolume <= 0.01) return;
     if (this.podiumActive && this.podiumTimer === null) {
       this.startPodiumLookaheadLoop();
       return;
@@ -364,56 +522,10 @@ export class ProceduralAudioEngine {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
       return () => {};
     }
-    const events: Array<'pointerdown' | 'keydown' | 'touchstart' | 'click'> = [
-      'pointerdown',
-      'keydown',
-      'touchstart',
-      'click',
-    ];
-    let unlocked = false;
-
-    const cleanup = () => {
-      for (const evt of events) {
-        window.removeEventListener(evt, onFirstInteraction, true);
-      }
+    this.armGestureResume(true);
+    return () => {
+      this.pendingGestureCleanup?.();
     };
-
-    const onFirstInteraction = () => {
-      if (unlocked) return;
-      unlocked = true;
-      cleanup();
-      const ctx = this.ensureContext();
-      const resumePromise = ctx && ctx.state === 'suspended' ? ctx.resume().catch(() => {}) : null;
-      if (!this.settings.muted && this.settings.musicVolume > 0.01 && !this.podiumActive) {
-        if (!this.musicWanted) {
-          this.startMusic(this.currentTheme || 'lobby');
-        } else {
-          this.unlock();
-        }
-      } else {
-        this.unlock();
-      }
-      if (resumePromise) {
-        void resumePromise.then(() => {
-          this.applyGains();
-          if (
-            !this.settings.muted &&
-            this.settings.musicVolume > 0.01 &&
-            !this.podiumActive &&
-            !this.danceActive &&
-            this.musicWanted &&
-            this.musicTimer === null
-          ) {
-            this.startLookaheadLoop();
-          }
-        });
-      }
-    };
-
-    for (const evt of events) {
-      window.addEventListener(evt, onFirstInteraction, { once: true, capture: true });
-    }
-    return cleanup;
   }
 
   startMusic(theme: 'lobby' | MapId) {
@@ -423,6 +535,9 @@ export class ProceduralAudioEngine {
       this.currentTheme === theme &&
       (this.musicTimer !== null || this.danceActive)
     ) {
+      if (this.ctx?.state === 'suspended') {
+        this.armGestureResume(false);
+      }
       return;
     }
 
@@ -437,11 +552,14 @@ export class ProceduralAudioEngine {
     this.currentTheme = theme;
     this.musicWanted = true;
 
-    if (this.settings.muted || this.settings.musicVolume <= 0.01 || this.danceActive) {
+    if (this.inSplash || this.settings.muted || this.settings.musicVolume <= 0.01 || this.danceActive) {
       return;
     }
-    this.ensureContext();
+    const ctx = this.ensureContext();
     this.applyGains();
+    if (ctx && ctx.state === 'suspended') {
+      this.armGestureResume(false);
+    }
     this.startLookaheadLoop();
   }
 
@@ -542,6 +660,9 @@ export class ProceduralAudioEngine {
   }
 
   dispose() {
+    this.stopSplashAudio();
+    this.pendingGestureCleanup?.();
+    this.pendingGestureCleanup = null;
     this.stopMusic();
     for (const tid of this.activeSubgraphTimers) {
       this.clearTimeoutFn(tid);
@@ -847,6 +968,7 @@ export class ProceduralAudioEngine {
     wave: OscillatorType = 'triangle',
     cutoff = 1250,
     peak = 0.1,
+    splashTrack = false,
   ) {
     if (freqs.length === 0) return;
     const lp = ctx.createBiquadFilter();
@@ -864,7 +986,12 @@ export class ProceduralAudioEngine {
       osc.type = wave;
       osc.frequency.setValueAtTime(f, t);
       osc.connect(lp);
-      this.registerCleanup(osc, idx === freqs.length - 1 ? [lp, g] : []);
+      const sharedNodes = idx === freqs.length - 1 ? [lp, g] : [];
+      if (splashTrack) {
+        this.registerSplashCleanup(osc, sharedNodes, idx === freqs.length - 1 ? [g.gain] : []);
+      } else {
+        this.registerCleanup(osc, sharedNodes);
+      }
       osc.start(t);
       osc.stop(stopAt);
     });
@@ -1329,6 +1456,7 @@ export class ProceduralAudioEngine {
     type: OscillatorType,
     volume = 0.3,
     delaySec = 0,
+    splashTrack = false,
   ) {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.settings.muted || this.settings.sfxVolume <= 0.01) return;
@@ -1342,7 +1470,11 @@ export class ProceduralAudioEngine {
     const stopAt = this.applyEnvelope(g.gain, t, volume, 0.005, duration);
 
     osc.connect(g).connect(this.sfxGain);
-    this.registerCleanup(osc, [g]);
+    if (splashTrack) {
+      this.registerSplashCleanup(osc, [g], [g.gain]);
+    } else {
+      this.registerCleanup(osc, [g]);
+    }
     osc.start(t);
     osc.stop(stopAt);
   }
@@ -2125,6 +2257,7 @@ export class ProceduralAudioEngine {
    * Stage 1 Splash: Deep futuristic harmonic studio chime (Supercell / Epic style, <= 1046.5 Hz).
    */
   playSplashStudioChime() {
+    if (this.splashAborted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.settings.muted || this.settings.sfxVolume <= 0.01) return;
     const t = ctx.currentTime + 0.02;
@@ -2142,17 +2275,18 @@ export class ProceduralAudioEngine {
       osc.frequency.setValueAtTime(n.freq, t + n.delay);
       const stopAt = this.applyEnvelope(g.gain, t + n.delay, n.vol, 0.03, n.dur);
       osc.connect(g).connect(this.sfxGain);
-      this.registerCleanup(osc, [g]);
+      this.registerSplashCleanup(osc, [g], [g.gain]);
       osc.start(t + n.delay);
       osc.stop(stopAt);
     }
-    this.playWarmChord(ctx, this.sfxGain, t + 0.06, [130.81, 196.0, 261.63], 0.95, 'triangle', 740, 0.14);
+    this.playWarmChord(ctx, this.sfxGain, t + 0.06, [130.81, 196.0, 261.63], 0.95, 'triangle', 740, 0.14, true);
   }
 
   /**
    * Stage 2 Splash: 3 fizzy soda gulps followed by a comedic cartoon burp (<= 1000 Hz).
    */
   playSplashSodaBurp() {
+    if (this.splashAborted) return;
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.settings.muted || this.settings.sfxVolume <= 0.01) return;
     const now = ctx.currentTime + 0.02;
@@ -2167,7 +2301,7 @@ export class ProceduralAudioEngine {
     const fizzG = ctx.createGain();
     const fizzStop = this.applyEnvelope(fizzG.gain, now, 0.13, 0.04, 0.65);
     fizz.connect(fizzBp).connect(fizzG).connect(this.sfxGain);
-    this.registerCleanup(fizz, [fizzBp, fizzG]);
+    this.registerSplashCleanup(fizz, [fizzBp, fizzG], [fizzG.gain]);
     fizz.start(now);
     fizz.stop(fizzStop);
 
@@ -2183,7 +2317,7 @@ export class ProceduralAudioEngine {
       osc.frequency.exponentialRampToValueAtTime(240, t0 + 0.14);
       const stopAt = this.applyEnvelope(g.gain, t0, 0.28, 0.012, 0.14);
       osc.connect(g).connect(this.sfxGain!);
-      this.registerCleanup(osc, [g]);
+      this.registerSplashCleanup(osc, [g], [g.gain]);
       osc.start(t0);
       osc.stop(stopAt);
     });
@@ -2224,9 +2358,9 @@ export class ProceduralAudioEngine {
     burpSub.connect(formant);
     formant.connect(burpGain).connect(this.sfxGain);
 
-    this.registerCleanup(lfo, [lfoG]);
-    this.registerCleanup(burpSub, []);
-    this.registerCleanup(burpOsc, [formant, burpGain]);
+    this.registerSplashCleanup(lfo, [lfoG], [lfoG.gain]);
+    this.registerSplashCleanup(burpSub, []);
+    this.registerSplashCleanup(burpOsc, [formant, burpGain], [burpGain.gain]);
 
     lfo.start(b0);
     burpSub.start(b0);
@@ -2240,8 +2374,9 @@ export class ProceduralAudioEngine {
    * Soft chime when transitioning from splash screen into the main lobby.
    */
   playSplashToMenu() {
-    this.playTone(392.0, 587.33, 0.16, 'sine', 0.18, 0);
-    this.playTone(587.33, 783.99, 0.22, 'triangle', 0.18, 0.06);
+    if (this.splashAborted) return;
+    this.playTone(392.0, 587.33, 0.16, 'sine', 0.18, 0, true);
+    this.playTone(587.33, 783.99, 0.22, 'triangle', 0.18, 0.06, true);
   }
 
   /**

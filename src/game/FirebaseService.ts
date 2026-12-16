@@ -65,14 +65,14 @@ import {
 } from './types';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyDlumRUJMZpQ7kFGfjodw21k56oEabgdgU',
-  authDomain: 'fatrush.firebaseapp.com',
-  projectId: 'fatrush',
-  storageBucket: 'fatrush.firebasestorage.app',
-  messagingSenderId: '819128769882',
-  appId: '1:819128769882:web:20760b58cebbc7805f2763',
-  measurementId: 'G-R8NKW3FTMW',
-  databaseURL: 'https://fatrush-default-rtdb.europe-west1.firebasedatabase.app',
+  apiKey: "AIzaSyDlumRUJMZpQ7kFGfjodw21k56oEabgdgU",
+  authDomain: "fatrush.firebaseapp.com",
+  projectId: "fatrush",
+  storageBucket: "fatrush.firebasestorage.app",
+  messagingSenderId: "819128769882",
+  appId: "1:819128769882:web:20760b58cebbc7805f2763",
+  measurementId: "G-R8NKW3FTMW",
+  databaseURL: "https://fatrush-default-rtdb.europe-west1.firebasedatabase.app"
 };
 
 const CLOUD_SESSION_KEY = 'fat_rush_cloud_session_v1';
@@ -137,7 +137,7 @@ let trophyLeaderboardCache: { rows: GlobalLeaderboardRow[]; expiresAt: number } 
 let trophyLeaderboardInFlight: Promise<GlobalLeaderboardRow[]> | null = null;
 const publicProfileCache = new Map<
   string,
-  { profile: PublicPlayerProfile; respectSenders: string[]; expiresAt: number }
+  { profile: PublicPlayerProfile; respectSenders: string[]; friendIds: string[]; expiresAt: number }
 >();
 let onlineCountCache: { count: number; expiresAt: number } | null = null;
 let topClansCache: { rows: ClanLeaderboardRow[]; expiresAt: number } | null = null;
@@ -754,6 +754,7 @@ export async function registerCloudAccount(
       selectedSkinId: cleanSave.selectedSkins[cleanSave.selectedCharacter],
       clanId: cleanSave.clanId ?? null,
       clanTag: cleanSave.clanTag ?? null,
+      statusMotto: (cleanSave.statusMotto ?? '').trim().slice(0, 60),
       friends: [],
       saveData: cleanSave,
     };
@@ -820,6 +821,7 @@ export async function registerCloudAccount(
       selectedSkinId: cleanSave.selectedSkins[cleanSave.selectedCharacter],
       clanId: cleanSave.clanId ?? null,
       clanTag: cleanSave.clanTag ?? null,
+      statusMotto: (cleanSave.statusMotto ?? '').trim().slice(0, 60),
       friends: [],
       saveData: cleanSave,
     };
@@ -1234,12 +1236,23 @@ export async function loginCloudAccount(
 
   try {
     // 1) Direct read by lowercase document ID first
-    const directRef = doc(db, 'users', nicknameLower);
-    const directSnap = await withFirestoreRetry(
+    const rawTrimmedLower = rawNickname.trim().toLowerCase();
+    const directRef = doc(db, 'users', rawTrimmedLower);
+    let directSnap = await withFirestoreRetry(
       () => getDoc(directRef),
       FIRESTORE_READ_TIMEOUT_MS,
       2,
     );
+    let resolvedDirectRef = directRef;
+
+    if (!directSnap.exists() && nicknameLower !== rawTrimmedLower) {
+      resolvedDirectRef = doc(db, 'users', nicknameLower);
+      directSnap = await withFirestoreRetry(
+        () => getDoc(resolvedDirectRef),
+        FIRESTORE_READ_TIMEOUT_MS,
+        2,
+      );
+    }
 
     let found: {
       ref: ReturnType<typeof doc>;
@@ -1249,12 +1262,12 @@ export async function loginCloudAccount(
 
     if (directSnap.exists()) {
       found = {
-        ref: directRef,
+        ref: resolvedDirectRef,
         data: directSnap.data() as CloudUserProfile,
         docId: directSnap.id,
       };
     } else {
-      // 2) Fallback: scan users collection and match nickname.toLowerCase()
+      // 2) Fallback: scan users collection and match nickname case-insensitively
       const allUsersSnap = await withFirestoreRetry(
         () => getDocs(collection(db, 'users')),
         FIRESTORE_READ_TIMEOUT_MS,
@@ -1270,10 +1283,12 @@ export async function loginCloudAccount(
           .trim()
           .replace(/\s+/g, ' ')
           .toLowerCase();
+        const docIdLower = docSnap.id.trim().toLowerCase();
         if (
           nickCandidate === nicknameLower ||
           lowerCandidate === nicknameLower ||
-          docSnap.id.trim().toLowerCase() === nicknameLower
+          docIdLower === rawTrimmedLower ||
+          docIdLower === nicknameLower
         ) {
           found = {
             ref: docSnap.ref,
@@ -1584,6 +1599,7 @@ export async function syncProfileToCloud(
         selectedSkinId: saveData.selectedSkins[saveData.selectedCharacter],
         clanId: saveData.clanId ?? null,
         clanTag: saveData.clanTag ?? null,
+        statusMotto: (saveData.statusMotto ?? existing.statusMotto ?? '').trim().slice(0, 60),
         lastSeen: Date.now(),
         presenceStatus,
         lobbyCode,
@@ -1593,6 +1609,7 @@ export async function syncProfileToCloud(
     return;
   }
 
+  const normalizedMotto = (saveData.statusMotto ?? '').trim().slice(0, 60);
   const cached = readCachedCloudProfile(nicknameLower);
   if (cached) {
     writeCachedCloudProfile({
@@ -1607,6 +1624,7 @@ export async function syncProfileToCloud(
       selectedSkinId: saveData.selectedSkins[saveData.selectedCharacter],
       clanId: saveData.clanId ?? null,
       clanTag: saveData.clanTag ?? null,
+      statusMotto: normalizedMotto,
       lastSeen: Date.now(),
       presenceStatus,
       lobbyCode,
@@ -1643,6 +1661,7 @@ export async function syncProfileToCloud(
       selectedSkinId: saveData.selectedSkins[saveData.selectedCharacter],
       clanId: saveData.clanId ?? null,
       clanTag: saveData.clanTag ?? null,
+      statusMotto: normalizedMotto,
       lastSeen: now,
       presenceStatus,
       lobbyCode,
@@ -1947,10 +1966,32 @@ export async function fetchPlayerPublicProfile(
     }
   };
 
+  const checkViewerIsFriend = (targetFriendsList: string[]): boolean => {
+    if (!viewerLower || viewerLower === nicknameLower) return false;
+    if (targetFriendsList.some((f) => String(f ?? '').trim().toLowerCase() === viewerLower)) {
+      return true;
+    }
+    const cachedFriends = friendsListCache.get(viewerLower)?.rows;
+    if (cachedFriends?.some((f) => f.nicknameLower === nicknameLower)) {
+      return true;
+    }
+    const cachedViewer = readCachedCloudProfile(viewerLower);
+    if (cachedViewer?.friends?.some((f) => String(f ?? '').trim().toLowerCase() === nicknameLower)) {
+      return true;
+    }
+    if (!isFirebaseConfigured()) {
+      const localViewer = readLocalUsers()[viewerLower];
+      if (localViewer?.friends?.some((f) => String(f ?? '').trim().toLowerCase() === nicknameLower)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const toPublic = async (
     d: Partial<CloudUserProfile>,
     fallbackId: string,
-  ): Promise<{ profile: PublicPlayerProfile; respectSenders: string[] }> => {
+  ): Promise<{ profile: PublicPlayerProfile; respectSenders: string[]; friendIds: string[] }> => {
     const trophies = Math.max(0, Math.round(Number(d.trophies ?? d.saveData?.trophies ?? 0)));
     const maxTrophies = Math.max(
       trophies,
@@ -1961,6 +2002,9 @@ export async function fetchPlayerPublicProfile(
       Number(d.respectCount ?? 0),
       respectSenders.length,
     );
+    const friendIds = Array.isArray(d.friends)
+      ? d.friends.map((f) => String(f ?? '').trim().toLowerCase()).filter(Boolean)
+      : [];
     let clanName: string | null = null;
     const clanId = d.clanId ?? d.saveData?.clanId ?? null;
     if (clanId) {
@@ -1978,8 +2022,10 @@ export async function fetchPlayerPublicProfile(
     }
     const globalRank = await computeRank();
     const unlockedSkinsArr = Array.isArray(d.saveData?.unlockedSkins) ? d.saveData.unlockedSkins : [];
+    const statusMotto = String(d.statusMotto ?? d.saveData?.statusMotto ?? '').trim().slice(0, 60);
     return {
       respectSenders,
+      friendIds,
       profile: {
         nickname: d.nickname || fallbackId,
         nicknameLower: d.nicknameLower || fallbackId,
@@ -1996,6 +2042,8 @@ export async function fetchPlayerPublicProfile(
         gamesPlayed: Number(d.saveData?.stats?.gamesPlayed ?? 0),
         respectCount,
         respectGivenByMe: viewerLower ? respectSenders.includes(viewerLower) : false,
+        isFriendByMe: checkViewerIsFriend(friendIds),
+        statusMotto,
         globalRank,
         unlockedSkinsCount: unlockedSkinsArr.length || 5,
         totalSkinsCount: SKINS.length,
@@ -2015,6 +2063,7 @@ export async function fetchPlayerPublicProfile(
     return {
       ...cached.profile,
       respectGivenByMe: viewerLower ? cached.respectSenders.includes(viewerLower) : false,
+      isFriendByMe: checkViewerIsFriend(cached.friendIds ?? []),
     };
   }
 
@@ -2024,6 +2073,7 @@ export async function fetchPlayerPublicProfile(
       return {
         ...cached.profile,
         respectGivenByMe: viewerLower ? cached.respectSenders.includes(viewerLower) : false,
+        isFriendByMe: checkViewerIsFriend(cached.friendIds ?? []),
       };
     }
     return localCachedSelf ? (await toPublic(localCachedSelf, nicknameLower)).profile : null;
@@ -2037,6 +2087,7 @@ export async function fetchPlayerPublicProfile(
     publicProfileCache.set(nicknameLower, {
       profile: built.profile,
       respectSenders: built.respectSenders,
+      friendIds: built.friendIds,
       expiresAt: Date.now() + 25_000,
     });
     return built.profile;
@@ -2046,9 +2097,74 @@ export async function fetchPlayerPublicProfile(
       return {
         ...cached.profile,
         respectGivenByMe: viewerLower ? cached.respectSenders.includes(viewerLower) : false,
+        isFriendByMe: checkViewerIsFriend(cached.friendIds ?? []),
       };
     }
     return localCachedSelf ? (await toPublic(localCachedSelf, nicknameLower)).profile : null;
+  }
+}
+
+export async function updatePlayerStatusMotto(
+  rawNickname: string,
+  rawMotto: string,
+): Promise<{ ok: boolean; statusMotto: string }> {
+  const nicknameLower = rawNickname.trim().toLowerCase();
+  const statusMotto = rawMotto.trim().slice(0, 60);
+  if (nicknameLower.length < 2) {
+    return { ok: false, statusMotto };
+  }
+
+  publicProfileCache.delete(nicknameLower);
+  lastSyncedProfileSnapshot = null;
+
+  if (!isFirebaseConfigured()) {
+    const users = readLocalUsers();
+    const existing = users[nicknameLower];
+    if (existing) {
+      users[nicknameLower] = {
+        ...existing,
+        statusMotto,
+        saveData: {
+          ...existing.saveData,
+          statusMotto,
+        },
+        lastSeen: Date.now(),
+      };
+      writeLocalUsers(users);
+    }
+    return { ok: true, statusMotto };
+  }
+
+  const cached = readCachedCloudProfile(nicknameLower);
+  if (cached) {
+    writeCachedCloudProfile({
+      ...cached,
+      statusMotto,
+      saveData: {
+        ...cached.saveData,
+        statusMotto,
+      },
+      lastSeen: Date.now(),
+    });
+  }
+
+  if (!(await ensureFirestoreReady())) {
+    return { ok: false, statusMotto };
+  }
+  const db = getDb();
+  try {
+    await withFirestoreTimeout(
+      updateDoc(doc(db, 'users', nicknameLower), {
+        statusMotto,
+        'saveData.statusMotto': statusMotto,
+        lastSeen: Date.now(),
+      }),
+      AUTH_FIRESTORE_TIMEOUT_MS,
+    );
+    return { ok: true, statusMotto };
+  } catch (err) {
+    markFirestoreQuotaExhausted(err);
+    return { ok: false, statusMotto };
   }
 }
 
@@ -2443,6 +2559,8 @@ export async function respondFriendRequest(
       ]);
       invalidateFriendsCache(request.toNicknameLower);
       invalidateFriendsCache(request.fromNicknameLower);
+      publicProfileCache.delete(request.toNicknameLower);
+      publicProfileCache.delete(request.fromNicknameLower);
     }
   } catch (err) {
     markFirestoreQuotaExhausted(err);
@@ -2467,6 +2585,8 @@ export async function removeFriend(
     ]);
     invalidateFriendsCache(myNicknameLower);
     invalidateFriendsCache(friendNicknameLower);
+    publicProfileCache.delete(myNicknameLower);
+    publicProfileCache.delete(friendNicknameLower);
   } catch (err) {
     markFirestoreQuotaExhausted(err);
   }

@@ -797,6 +797,53 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
   const [invitedFriends, setInvitedFriends] = useState<Record<string, boolean>>({});
   const [invitingFriend, setInvitingFriend] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const prevReadyRef = useRef<Record<string, boolean>>({});
+  const readyAnimTimersRef = useRef<Record<string, number>>({});
+  const [justReadyMap, setJustReadyMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const prev = prevReadyRef.current;
+    const newlyReady: string[] = [];
+    const nextSnapshot: Record<string, boolean> = {};
+    for (const p of room.players) {
+      nextSnapshot[p.id] = Boolean(p.ready);
+      if (prev[p.id] === false && p.ready === true) {
+        newlyReady.push(p.id);
+      }
+    }
+    prevReadyRef.current = nextSnapshot;
+    if (newlyReady.length > 0) {
+      setJustReadyMap((cur) => {
+        const updated = { ...cur };
+        for (const id of newlyReady) {
+          updated[id] = (updated[id] ?? 0) + 1;
+        }
+        return updated;
+      });
+      for (const id of newlyReady) {
+        const existingTimer = readyAnimTimersRef.current[id];
+        if (existingTimer) window.clearTimeout(existingTimer);
+        readyAnimTimersRef.current[id] = window.setTimeout(() => {
+          setJustReadyMap((cur) => {
+            if (!(id in cur)) return cur;
+            const copy = { ...cur };
+            delete copy[id];
+            return copy;
+          });
+          delete readyAnimTimersRef.current[id];
+        }, 700);
+      }
+    }
+  }, [room.players]);
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of Object.values(readyAnimTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+      readyAnimTimersRef.current = {};
+    };
+  }, []);
 
   const openInviteModal = async () => {
     setInviteOpen(true);
@@ -945,13 +992,15 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
                   🏆{tagTrophies}
                 </span>
                 <span
-                  className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md ${
+                  data-testid={`overhead-ready-badge-${t.id}`}
+                  className={`text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                     t.ready
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-slate-700 text-slate-300'
+                      ? `lobby-ready-pill ${justReadyMap[t.id] ? 'animate-ready-just-activated' : ''}`
+                      : 'lobby-not-ready-pill'
                   }`}
                 >
-                  {t.ready ? dict.online.ready : dict.online.notReady}
+                  <span aria-hidden="true">{t.ready ? '✅' : '⏳'}</span>
+                  <span>{t.ready ? dict.online.ready : dict.online.notReady}</span>
                 </span>
               </button>
             </div>
@@ -1413,13 +1462,15 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
                         </button>
                         <div className="flex items-center gap-1 shrink-0">
                           <span
-                            className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded ${
+                            data-testid={`roster-ready-badge-${p.id}`}
+                            className={`text-[9px] font-black px-1.5 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                               p.ready
-                                ? 'bg-emerald-500/20 text-emerald-300'
-                                : 'bg-slate-800 text-slate-400'
+                                ? `lobby-ready-pill ${justReadyMap[p.id] ? 'animate-ready-just-activated' : ''}`
+                                : 'lobby-not-ready-pill'
                             }`}
                           >
-                            {p.ready ? dict.online.ready : dict.online.notReady}
+                            <span aria-hidden="true">{p.ready ? '✅' : '⏳'}</span>
+                            <span>{p.ready ? dict.online.ready : dict.online.notReady}</span>
                           </span>
                           {isHost && room.matchType === 'custom' && onAssignTeam && (
                             <button
@@ -1537,13 +1588,15 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md ${
+                        data-testid={`legacy-ready-badge-${p.id}`}
+                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                           p.ready
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                            : 'bg-slate-800 text-slate-400'
+                            ? `lobby-ready-pill ${justReadyMap[p.id] ? 'animate-ready-just-activated' : ''}`
+                            : 'lobby-not-ready-pill'
                         }`}
                       >
-                        {p.ready ? dict.online.ready : dict.online.notReady}
+                        <span aria-hidden="true">{p.ready ? '✅' : '⏳'}</span>
+                        <span>{p.ready ? dict.online.ready : dict.online.notReady}</span>
                       </span>
                       {isHost && p.id !== selfId && (
                         <button
@@ -1747,14 +1800,16 @@ export const OnlineFriendLobby: React.FC<OnlineFriendLobbyProps> = ({
             type="button"
             data-testid="toggle-ready-btn"
             onClick={() => onSetReady(!self.ready)}
-            className={`w-full sm:w-52 py-3 px-5 rounded-2xl font-black text-base border-2 cursor-pointer transition flex items-center justify-center gap-2 shadow-xl ${
+            className={`w-full sm:w-56 py-3 px-5 rounded-2xl font-black text-base tracking-wide border-2 border-b-[5px] cursor-pointer transition-colors flex items-center justify-center gap-2 ${
               self.ready
-                ? 'bg-emerald-500 border-emerald-200 text-slate-950'
-                : 'bg-slate-900 border-amber-400 text-amber-300 hover:bg-slate-800'
+                ? `lobby-ready-btn ${justReadyMap[self.id] ? 'animate-ready-just-activated' : ''}`
+                : 'lobby-not-ready-btn hover:brightness-105 active:translate-y-0.5'
             }`}
           >
-            <Check className="w-5 h-5" />
-            <span>{self.ready ? dict.online.ready : dict.online.toggleReady}</span>
+            <span className="text-lg leading-none" aria-hidden="true">
+              {self.ready ? '✅' : '⏳'}
+            </span>
+            <span>{self.ready ? dict.online.ready : dict.online.notReady}</span>
           </button>
         )}
 

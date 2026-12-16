@@ -489,4 +489,89 @@ test('podium music stops map music, plays distinct victory/defeat tracks, and cl
   }
 });
 
+test('stopSplashAudio immediately stops, zeroes gain, and disconnects all splash sources and blocks bleed', () => {
+  const fakeCtx = new FakeAudioContext();
+  const timers = createMockTimers();
+  const engine = new ProceduralAudioEngine({
+    createContext: () => fakeCtx as unknown as AudioContext,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+
+  engine.beginSplash();
+  engine.playSplashStudioChime();
+  engine.playSplashSodaBurp();
+
+  const splashSourceCount = fakeCtx.sources.length;
+  assert.ok(splashSourceCount >= 10, 'Expected splash chime + soda burp sources to be created');
+
+  // While splash is active, startMusic should not start lobby lookahead
+  engine.startMusic('lobby');
+  assert.equal(timers.pending.size, 0, 'Lobby music must not start while splash is active');
+
+  // Skip / exit splash -> hard stop every splash node immediately
+  engine.stopSplashAudio();
+
+  for (const src of fakeCtx.sources) {
+    assert.notEqual(src.stoppedAt, null, 'Splash source must be stopped immediately');
+    assert.equal(src.disconnected, true, 'Splash source must be disconnected immediately');
+  }
+  for (const g of fakeCtx.gains.slice(3)) {
+    assert.equal(g.disconnected, true, 'Splash gain node must be disconnected immediately');
+    assert.equal(g.gain.value, 0, 'Splash gain node must be zeroed immediately');
+  }
+  for (const f of fakeCtx.filters) {
+    assert.equal(f.disconnected, true, 'Splash filter node must be disconnected immediately');
+  }
+
+  // Subsequent splash SFX after abort must not emit anything until beginSplash()
+  const countAfterStop = fakeCtx.sources.length;
+  engine.playSplashStudioChime();
+  engine.playSplashSodaBurp();
+  engine.playSplashToMenu();
+  assert.equal(fakeCtx.sources.length, countAfterStop, 'Aborted splash must not bleed extra sounds');
+});
+
+test('startMusic on suspended AudioContext unlocks cleanly without stacking duplicate lookahead loops', async () => {
+  const fakeCtx = new FakeAudioContext();
+  fakeCtx.state = 'suspended';
+  const origResume = fakeCtx.resume.bind(fakeCtx);
+  fakeCtx.resume = () => Promise.resolve(); // Autoplay blocked outside user gesture
+  const timers = createMockTimers();
+  const engine = new ProceduralAudioEngine({
+    createContext: () => fakeCtx as unknown as AudioContext,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+
+  engine.startMusic('lobby');
+  assert.equal(timers.pending.size, 1, 'Expected single lookahead timer while waiting to resume');
+  assert.equal(fakeCtx.sources.length, 0, 'Must not schedule audio nodes while AudioContext is suspended');
+
+  // Repeated startMusic/unlock while still blocked must never stack timers
+  engine.unlock();
+  engine.startMusic('lobby');
+  assert.equal(timers.pending.size, 1, 'Repeated unlock/startMusic calls must keep exactly 1 timer');
+  assert.equal(fakeCtx.sources.length, 0, 'Must still not schedule while suspended');
+
+  // Simulate user gesture allowing resume
+  fakeCtx.resume = origResume;
+  engine.unlock();
+  await Promise.resolve();
+  assert.equal(fakeCtx.state, 'running');
+  assert.equal(timers.pending.size, 1, 'Unlocking must keep exactly 1 lookahead timer');
+
+  // Ticking lookahead schedules lobby notes cleanly
+  for (const [id, entry] of [...timers.pending.entries()]) {
+    timers.pending.delete(id);
+    entry.cb();
+  }
+  assert.ok(fakeCtx.sources.length > 0, 'Lobby music should schedule notes immediately after unlock');
+  assert.equal(timers.pending.size, 1);
+
+  engine.stopMusic();
+  assert.equal(timers.pending.size, 0);
+});
+
+
 

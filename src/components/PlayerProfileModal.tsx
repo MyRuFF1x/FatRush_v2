@@ -6,9 +6,9 @@ import {
   Crown,
   Flame,
   Gift,
-  Heart,
   KeyRound,
   MessageCircle,
+  Pencil,
   Send,
   Shield,
   Sparkles,
@@ -55,6 +55,7 @@ interface PlayerProfileModalProps {
   onAddFriend?: (nick: string) => Promise<void> | void;
   onInviteToLobby?: (nick: string) => Promise<void> | void;
   onCoinsSpent?: (newCoins: number) => void;
+  onSaveStatusMotto?: (motto: string) => Promise<string | void> | string | void;
 }
 
 export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
@@ -71,6 +72,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   onAddFriend,
   onInviteToLobby,
   onCoinsSpent,
+  onSaveStatusMotto,
 }) => {
   const dict = TRANSLATIONS[lang];
   const [thumbsReady, setThumbsReady] = useState(false);
@@ -78,6 +80,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const [profile, setProfile] = useState<PublicPlayerProfile | null>(null);
   const [respectBusy, setRespectBusy] = useState(false);
   const [respectPulse, setRespectPulse] = useState(false);
+
+  const [mottoEditing, setMottoEditing] = useState(false);
+  const [mottoDraft, setMottoDraft] = useState('');
+  const [mottoBusy, setMottoBusy] = useState(false);
 
   const [giftOpen, setGiftOpen] = useState(false);
   const [giftAmountStr, setGiftAmountStr] = useState('500');
@@ -145,6 +151,23 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   const targetLower = (profile?.nicknameLower ?? nickname.trim().toLowerCase());
   const isSelf = Boolean(myLower && myLower === targetLower);
   const loggedIn = Boolean(currentUserNickname && myLower.length >= 2);
+  const effectiveIsFriend = Boolean(isFriend || profile?.isFriendByMe);
+
+  const handleSaveMotto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !isSelf || !onSaveStatusMotto || mottoBusy) return;
+    const trimmed = mottoDraft.trim().slice(0, 60);
+    setMottoBusy(true);
+    AudioEngine.playClick();
+    try {
+      const saved = await onSaveStatusMotto(trimmed);
+      const nextMotto = typeof saved === 'string' ? saved : trimmed;
+      setProfile((prev) => (prev ? { ...prev, statusMotto: nextMotto } : prev));
+      setMottoEditing(false);
+    } finally {
+      setMottoBusy(false);
+    }
+  };
 
   const handleRespect = async () => {
     if (!profile || isBot || isSelf || !currentUserNickname || respectBusy || profile.respectGivenByMe) {
@@ -213,7 +236,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
   };
 
   const handleAddFriendClick = async () => {
-    if (!profile || !currentUserNickname || isSelf || isBot || friendBusy || friendSent) return;
+    if (!profile || !currentUserNickname || isSelf || isBot || effectiveIsFriend || friendBusy || friendSent) return;
     setFriendBusy(true);
     AudioEngine.playClick();
     try {
@@ -222,8 +245,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
         setFriendSent(true);
       } else {
         const res = await sendFriendRequest(currentUserNickname, profile.nickname);
-        if (res.ok || res.reason === 'ALREADY_SENT' || res.reason === 'ALREADY_FRIENDS') {
+        if (res.ok || res.reason === 'ALREADY_SENT') {
           setFriendSent(true);
+        } else if (res.reason === 'ALREADY_FRIENDS') {
+          setProfile((prev) => (prev ? { ...prev, isFriendByMe: true } : prev));
         }
       }
     } finally {
@@ -322,6 +347,79 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                     )}
                   </div>
 
+                  {/* Status / Motto right below nickname */}
+                  {!isBot && (
+                    <div data-testid="profile-status-motto-row" className="pt-0.5">
+                      {isSelf && mottoEditing ? (
+                        <form
+                          onSubmit={handleSaveMotto}
+                          className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            maxLength={60}
+                            autoFocus
+                            value={mottoDraft}
+                            onChange={(e) => setMottoDraft(e.target.value.slice(0, 60))}
+                            placeholder={dict.profileModal.mottoPlaceholder}
+                            aria-label={dict.profileModal.mottoLabel}
+                            className="flex-1 min-w-[180px] max-w-xs px-2.5 py-1 rounded-xl bg-slate-950/90 border border-amber-400/70 text-xs font-bold text-white outline-none"
+                          />
+                          <span className="text-[10px] font-black text-slate-400 tabular-nums">
+                            {mottoDraft.length}/60
+                          </span>
+                          <button
+                            type="submit"
+                            disabled={mottoBusy}
+                            data-testid="profile-motto-save-btn"
+                            className="px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{dict.profileModal.mottoSaveBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={mottoBusy}
+                            onClick={() => setMottoEditing(false)}
+                            className="px-2 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-[11px] cursor-pointer"
+                          >
+                            {dict.profileModal.mottoCancelBtn}
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="inline-flex items-center justify-center sm:justify-start gap-2 max-w-full">
+                          <span
+                            className={`text-xs font-bold break-words ${
+                              profile.statusMotto ? 'text-amber-100/90 italic' : 'text-slate-500 italic'
+                            }`}
+                          >
+                            {profile.statusMotto
+                              ? `«${profile.statusMotto}»`
+                              : isSelf
+                                ? dict.profileModal.mottoEmpty
+                                : null}
+                          </span>
+                          {isSelf && loggedIn && onSaveStatusMotto && (
+                            <button
+                              type="button"
+                              data-testid="profile-motto-edit-btn"
+                              aria-label={dict.profileModal.mottoEditBtn}
+                              title={dict.profileModal.mottoEditBtn}
+                              onClick={() => {
+                                AudioEngine.playClick();
+                                setMottoDraft(profile.statusMotto ?? '');
+                                setMottoEditing(true);
+                              }}
+                              className="p-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-amber-300 cursor-pointer shrink-0 transition"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs text-slate-300 font-bold">
                     <span className="text-amber-300">
                       {dict.profileModal.fighterLabel}:{' '}
@@ -380,7 +478,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         </span>
                       )}
 
-                    {/* Respect Pill + Button */}
+                    {/* Respect Pill + Counter */}
                     <button
                       type="button"
                       data-testid="profile-respect-btn"
@@ -398,20 +496,15 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                         profile.respectGivenByMe
                           ? 'bg-rose-500/25 border-rose-400 text-rose-200 cursor-default'
                           : isSelf || isBot || !loggedIn
-                            ? 'bg-slate-900 border-slate-700 text-slate-300 cursor-default'
+                            ? 'bg-slate-900 border-slate-700 text-slate-200 cursor-default'
                             : 'bg-gradient-to-r from-rose-500 to-pink-600 border-rose-200/80 text-white hover:brightness-110 cursor-pointer shadow'
                       }`}
                     >
-                      <Heart
-                        className={`w-3.5 h-3.5 ${
-                          profile.respectGivenByMe || !isSelf ? 'fill-current' : ''
-                        }`}
-                      />
                       <span>
                         {profile.respectGivenByMe
                           ? dict.profileModal.respectGivenBtn
                           : isSelf || isBot || !loggedIn
-                            ? dict.profileModal.respectLabel
+                            ? `👍 ${dict.profileModal.respectLabel}`
                             : dict.profileModal.respectBtn}
                       </span>
                       <span className="px-1.5 py-0.2 rounded-full bg-slate-950/60 tabular-nums">
@@ -565,18 +658,23 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        {isFriend ? (
-                          <div className="px-3 py-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 font-black text-xs flex items-center justify-center gap-1.5">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {effectiveIsFriend ? (
+                          <button
+                            type="button"
+                            disabled
+                            data-testid="profile-already-friends-btn"
+                            className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 font-black text-[13px] whitespace-nowrap flex items-center justify-center gap-2 opacity-45 blur-[0.6px] pointer-events-none select-none cursor-not-allowed"
+                          >
                             <UserCheck className="w-4 h-4 shrink-0" />
-                            <span className="truncate">{dict.profileModal.alreadyFriendsBadge}</span>
-                          </div>
+                            <span>{dict.profileModal.alreadyFriendsBadge}</span>
+                          </button>
                         ) : (
                           <button
                             type="button"
                             disabled={friendSent || friendBusy}
                             onClick={handleAddFriendClick}
-                            className={`px-3 py-2.5 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                            className={`px-3.5 py-2.5 rounded-2xl font-black text-[13px] whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer transition ${
                               friendSent
                                 ? 'bg-slate-800 border border-amber-400/60 text-amber-300 cursor-default'
                                 : 'bg-gradient-to-b from-sky-300 to-blue-600 text-white hover:brightness-110'
@@ -585,12 +683,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             {friendSent ? (
                               <>
                                 <Check className="w-4 h-4 shrink-0" />
-                                <span className="truncate">{dict.profileModal.friendRequestSent}</span>
+                                <span>{dict.profileModal.friendRequestSent}</span>
                               </>
                             ) : (
                               <>
                                 <UserPlus className="w-4 h-4 shrink-0" />
-                                <span className="truncate">{dict.profileModal.addFriendBtn}</span>
+                                <span>{dict.profileModal.addFriendBtn}</span>
                               </>
                             )}
                           </button>
@@ -604,10 +702,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                               AudioEngine.playClick();
                               onOpenChat(profile.nickname);
                             }}
-                            className="px-3 py-2.5 rounded-2xl bg-gradient-to-b from-teal-300 via-cyan-400 to-blue-600 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110"
+                            className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-b from-teal-300 via-cyan-400 to-blue-600 text-slate-950 font-black text-[13px] whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
                           >
                             <MessageCircle className="w-4 h-4 shrink-0" />
-                            <span className="truncate">{dict.profileModal.writeMessageBtn}</span>
+                            <span>{dict.profileModal.writeMessageBtn}</span>
                           </button>
                         )}
 
@@ -619,10 +717,10 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             setGiftStatus(null);
                             setGiftOpen((v) => !v);
                           }}
-                          className="px-3 py-2.5 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-105"
+                          className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 text-slate-950 font-black text-[13px] whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer hover:brightness-105"
                         >
                           <Gift className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{dict.profileModal.giftCoinsBtn}</span>
+                          <span>{dict.profileModal.giftCoinsBtn}</span>
                         </button>
 
                         {onInviteToLobby && (
@@ -630,7 +728,7 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             type="button"
                             disabled={inviteSent || inviteBusy}
                             onClick={handleInviteLobbyClick}
-                            className={`px-3 py-2.5 rounded-2xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                            className={`px-3.5 py-2.5 rounded-2xl font-black text-[13px] whitespace-nowrap flex items-center justify-center gap-2 cursor-pointer transition ${
                               inviteSent
                                 ? 'bg-emerald-500/20 border border-emerald-400 text-emerald-200 cursor-default'
                                 : 'bg-gradient-to-b from-purple-400 to-indigo-700 text-white hover:brightness-110'
@@ -639,12 +737,12 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                             {inviteSent ? (
                               <>
                                 <Check className="w-4 h-4 shrink-0" />
-                                <span className="truncate">{dict.profileModal.inviteLobbySent}</span>
+                                <span>{dict.profileModal.inviteLobbySent}</span>
                               </>
                             ) : (
                               <>
                                 <Send className="w-4 h-4 shrink-0" />
-                                <span className="truncate">
+                                <span>
                                   {currentRoomCode
                                     ? `${dict.profileModal.inviteLobbyBtn} #${currentRoomCode}`
                                     : dict.profileModal.inviteLobbyBtn}
@@ -683,15 +781,43 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
                                 +{preset.toLocaleString()}
                               </button>
                             ))}
+                            <button
+                              type="button"
+                              data-testid="profile-gift-max-btn"
+                              onClick={() =>
+                                setGiftAmountStr(
+                                  String(Math.max(1, Math.min(100_000, Math.floor(currentUserCoins)))),
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/70 text-xs font-black text-amber-200 cursor-pointer"
+                            >
+                              {dict.profileModal.giftMaxBtn}
+                            </button>
                           </div>
 
                           <div className="flex gap-2">
                             <input
                               type="number"
                               min={1}
-                              max={100000}
                               value={giftAmountStr}
-                              onChange={(e) => setGiftAmountStr(e.target.value)}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  setGiftAmountStr('');
+                                  return;
+                                }
+                                const digits = raw.replace(/[^\d]/g, '');
+                                if (!digits) {
+                                  setGiftAmountStr('');
+                                  return;
+                                }
+                                const num = Number(digits);
+                                if (Number.isFinite(num) && num > 100_000) {
+                                  setGiftAmountStr('100000');
+                                } else {
+                                  setGiftAmountStr(digits);
+                                }
+                              }}
                               aria-label={dict.profileModal.giftCoinsAmountLabel}
                               className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 outline-none text-sm font-black text-white tabular-nums"
                             />

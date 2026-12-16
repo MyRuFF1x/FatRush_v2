@@ -205,7 +205,23 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     skin.emissiveAccent ?? 0x000000,
     skin.emissiveAccent ? 0.55 : 0,
   );
-  const hairMat = makeMat(skin.hairColor, 0.7, 0.06);
+  const makeHairVariantMat = (hex: number, roughness = 0.66) => {
+    const mat = makeMat(hex, roughness, 0.06);
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -3;
+    mat.polygonOffsetUnits = -3;
+    return mat;
+  };
+  const hairBaseColor = new THREE.Color(skin.hairColor);
+  const hairMat = makeHairVariantMat(skin.hairColor, 0.68);
+  const hairShadeMat = makeHairVariantMat(
+    hairBaseColor.clone().multiplyScalar(0.76).getHex(),
+    0.76,
+  );
+  const hairHighlightMat = makeHairVariantMat(
+    hairBaseColor.clone().lerp(new THREE.Color(0xffffff), 0.16).getHex(),
+    0.58,
+  );
   const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.12 });
   const glowingIrisColor =
     skin.id === 'dima_cyber' || skin.id === 'dima_samurai'
@@ -700,7 +716,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   tearGroup.add(leftTearA, leftTearB, rightTearA, rightTearB);
   head.add(tearGroup);
 
-  // Sculpted per-character hairstyles + signature starter outfits (zero-clip with hats & equal base height!)
+  // Sculpted per-character hairstyles (zero forehead/brow clipping, +0.055+ radial clearance, base y > 0.066, polygonOffset -3)
   const hairGroup = new THREE.Group();
   hairGroup.position.y = headCenterY;
   head.add(hairGroup);
@@ -725,303 +741,582 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   let kiwiPigtailL: THREE.Group | null = null;
   let kiwiPigtailR: THREE.Group | null = null;
 
+  const addTaperedHairStrand = (
+    parent: THREE.Object3D,
+    pts: Array<[number, number, number]>,
+    radiusStart: number,
+    radiusEnd: number,
+    mat: THREE.Material = hairMat,
+    scaleX = 1.08,
+    scaleZ = 0.84,
+    tubularSegs = 16,
+    radialSegs = 10,
+  ) => {
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    const tubeGeo = new THREE.TubeGeometry(curve, tubularSegs, 1.0, radialSegs, false);
+    const posAttr = tubeGeo.attributes.position as THREE.BufferAttribute;
+    const center = new THREE.Vector3();
+    const offset = new THREE.Vector3();
+    for (let i = 0; i <= tubularSegs; i++) {
+      const t = i / tubularSegs;
+      const r = radiusStart + (radiusEnd - radiusStart) * t;
+      curve.getPointAt(t, center);
+      for (let j = 0; j <= radialSegs; j++) {
+        const idx = i * (radialSegs + 1) + j;
+        offset.fromBufferAttribute(posAttr, idx).sub(center).multiplyScalar(r).add(center);
+        posAttr.setXYZ(idx, offset.x, offset.y, offset.z);
+      }
+    }
+    posAttr.needsUpdate = true;
+    tubeGeo.computeVertexNormals();
+
+    const strand = new THREE.Mesh(tubeGeo, mat);
+    strand.scale.set(scaleX, 1, scaleZ);
+    strand.castShadow = true;
+
+    const startPt = pts[0];
+    const startCap = new THREE.Mesh(new THREE.SphereGeometry(radiusStart * 0.96, 10, 8), mat);
+    startCap.position.set(startPt[0] / scaleX, startPt[1], startPt[2] / scaleZ);
+
+    const endPt = pts[pts.length - 1];
+    const endCap = new THREE.Mesh(new THREE.SphereGeometry(radiusEnd * 0.98, 10, 8), mat);
+    endCap.position.set(endPt[0] / scaleX, endPt[1], endPt[2] / scaleZ);
+
+    strand.add(startCap, endCap);
+    parent.add(strand);
+    return strand;
+  };
+
   if (!hasFullHat) {
     if (isKiwi) {
-      // Kiwi: 8 smooth curved TubeGeometry strands with clean center part, swept bangs & wavy locks over shoulders and back
-      const hairCapMat = makeOverlayMat(hairMat.clone());
-      const addHairStrandTube = (
-        parent: THREE.Object3D,
-        pts: Array<[number, number, number]>,
-        radius: number,
-        scaleX = 1.15,
-        scaleZ = 0.72,
-      ) => {
-        const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-        const tubeGeo = new THREE.TubeGeometry(curve, 18, radius, 10, false);
-        const strand = new THREE.Mesh(tubeGeo, hairMat);
-        strand.scale.set(scaleX, 1, scaleZ);
-        strand.castShadow = true;
-        const endPt = pts[pts.length - 1];
-        const endCap = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.96, 10, 8), hairMat);
-        endCap.position.set(endPt[0] / scaleX, endPt[1], endPt[2] / scaleZ);
-        strand.add(endCap);
-        parent.add(strand);
-      };
-
+      // Kiwi: center-parted crown + swept curtain bangs strictly above brows + 10 tapered wavy 3D chestnut locks
       for (const side of [-1, 1] as const) {
         const crownHalf = new THREE.Mesh(
           new THREE.SphereGeometry(
-            0.402,
+            0.424,
             22,
             16,
             side === -1 ? Math.PI * 0.52 : -Math.PI * 0.48,
             Math.PI * 0.96,
             0,
-            Math.PI * 0.58,
+            Math.PI * 0.47,
           ),
-          hairCapMat,
+          hairShadeMat,
         );
-        crownHalf.position.set(side * 0.016, 0.036, -0.012);
-        crownHalf.scale.set(1.045, 0.99, 1.025);
-        crownHalf.rotation.x = -0.14;
-        crownHalf.rotation.z = -side * 0.06;
+        crownHalf.position.set(side * 0.014, 0.072, -0.015);
+        crownHalf.scale.set(1.055, 0.98, 1.03);
+        crownHalf.rotation.x = -0.22;
+        crownHalf.rotation.z = -side * 0.05;
         hairGroup.add(crownHalf);
 
-        // 2 swept curtain bangs curving gracefully from center part toward temples
-        addHairStrandTube(
+        // Swept curtain bangs cleanly framing forehead strictly above eyebrows
+        addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.015, 0.34, 0.255],
-            [side * 0.14, 0.28, 0.35],
-            [side * 0.25, 0.175, 0.31],
-            [side * 0.32, 0.06, 0.23],
+            [side * 0.018, 0.37, 0.24],
+            [side * 0.145, 0.315, 0.355],
+            [side * 0.265, 0.235, 0.34],
+            [side * 0.35, 0.14, 0.225],
           ],
-          0.062,
+          0.068,
+          0.036,
+          hairMat,
           1.08,
-          0.72,
+          0.76,
         );
 
-        // 2 wavy shoulder-framing front locks cascading onto chest & shoulders
+        // Soft upper framing highlight strand
+        addTaperedHairStrand(
+          hairGroup,
+          [
+            [side * 0.035, 0.39, 0.15],
+            [side * 0.2, 0.35, 0.26],
+            [side * 0.345, 0.24, 0.2],
+            [side * 0.405, 0.105, 0.1],
+          ],
+          0.066,
+          0.034,
+          hairHighlightMat,
+          1.06,
+          0.8,
+        );
+
+        // Wavy shoulder-framing front locks cascading clear of collarbone & torso
         const wavePivot = new THREE.Group();
-        wavePivot.position.set(side * 0.31, 0.12, 0.06);
-        addHairStrandTube(
+        wavePivot.position.set(side * 0.345, 0.125, 0.08);
+        addTaperedHairStrand(
           wavePivot,
           [
-            [0, 0.06, 0.02],
-            [side * 0.055, -0.12, 0.12],
-            [side * 0.015, -0.29, 0.09],
-            [side * 0.07, -0.45, 0.13],
-            [side * 0.03, -0.57, 0.15],
+            [0, 0.07, 0.02],
+            [side * 0.065, -0.11, 0.13],
+            [side * 0.025, -0.28, 0.1],
+            [side * 0.08, -0.45, 0.14],
+            [side * 0.035, -0.58, 0.16],
           ],
-          0.078,
+          0.082,
+          0.038,
+          hairMat,
           1.05,
-          0.76,
+          0.78,
         );
         hairGroup.add(wavePivot);
         if (side === -1) kiwiPigtailL = wavePivot;
         else kiwiPigtailR = wavePivot;
       }
 
-      // Smooth curved center-part dome
-      const partCrown = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 10), hairMat);
-      partCrown.position.set(0, 0.355, 0.13);
-      partCrown.scale.set(1.18, 0.56, 1.04);
+      // Neat sculpted center-part volume
+      const partCrown = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 10), hairHighlightMat);
+      partCrown.position.set(0, 0.378, 0.13);
+      partCrown.scale.set(1.22, 0.52, 1.1);
       hairGroup.add(partCrown);
 
-      // 4 long cascading wavy back locks (total 8 TubeGeometry locks)
+      // 4 long cascading wavy back locks (total 10 sculpted 3D strands) with generous back clearance
       kiwiHairBackPivot = new THREE.Group();
-      kiwiHairBackPivot.position.set(0, 0.12, -0.18);
-      const backStrands: Array<{ pts: Array<[number, number, number]>; r: number }> = [
+      kiwiHairBackPivot.position.set(0, 0.13, -0.24);
+      const backStrands: Array<{ pts: Array<[number, number, number]>; r0: number; r1: number; m: THREE.Material }> = [
         {
           pts: [
-            [-0.22, 0.1, 0.0],
-            [-0.27, -0.14, -0.14],
-            [-0.23, -0.36, -0.09],
-            [-0.28, -0.58, -0.14],
+            [-0.23, 0.11, -0.02],
+            [-0.29, -0.14, -0.16],
+            [-0.24, -0.37, -0.11],
+            [-0.29, -0.59, -0.16],
           ],
-          r: 0.105,
+          r0: 0.104,
+          r1: 0.048,
+          m: hairShadeMat,
         },
         {
           pts: [
-            [-0.08, 0.13, -0.04],
-            [-0.09, -0.15, -0.17],
-            [-0.06, -0.4, -0.12],
-            [-0.1, -0.63, -0.16],
+            [-0.085, 0.14, -0.05],
+            [-0.095, -0.15, -0.19],
+            [-0.065, -0.41, -0.14],
+            [-0.1, -0.64, -0.18],
           ],
-          r: 0.118,
+          r0: 0.118,
+          r1: 0.052,
+          m: hairMat,
         },
         {
           pts: [
-            [0.08, 0.13, -0.04],
-            [0.09, -0.15, -0.17],
-            [0.06, -0.4, -0.12],
-            [0.1, -0.63, -0.16],
+            [0.085, 0.14, -0.05],
+            [0.095, -0.15, -0.19],
+            [0.065, -0.41, -0.14],
+            [0.1, -0.64, -0.18],
           ],
-          r: 0.118,
+          r0: 0.118,
+          r1: 0.052,
+          m: hairMat,
         },
         {
           pts: [
-            [0.22, 0.1, 0.0],
-            [0.27, -0.14, -0.14],
-            [0.23, -0.36, -0.09],
-            [0.28, -0.58, -0.14],
+            [0.23, 0.11, -0.02],
+            [0.29, -0.14, -0.16],
+            [0.24, -0.37, -0.11],
+            [0.29, -0.59, -0.16],
           ],
-          r: 0.105,
+          r0: 0.104,
+          r1: 0.048,
+          m: hairShadeMat,
         },
       ];
       for (const b of backStrands) {
-        addHairStrandTube(kiwiHairBackPivot, b.pts, b.r, 1.18, 0.68);
+        addTaperedHairStrand(kiwiHairBackPivot, b.pts, b.r0, b.r1, b.m, 1.16, 0.72);
       }
       hairGroup.add(kiwiHairBackPivot);
     } else if (charId === 'yura') {
-      // Bob: voluminous rounded tousled cartoon hairstyle with soft layered curtain bangs (zero spikes/cones)
-      const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.402, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.57),
-        makeOverlayMat(hairMat.clone()),
+      // Bob: 11 tousled sculpted 3D locks (5 curved front bangs strictly above brows + 4 crown waves + 2 temple/nape sweeps)
+      const innerCrown = new THREE.Mesh(
+        new THREE.SphereGeometry(0.422, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
+        hairShadeMat,
       );
-      hairCap.position.y = 0.032;
-      hairCap.scale.set(1.06, 1.0, 1.04);
-      hairCap.rotation.x = -0.2;
-      hairGroup.add(hairCap);
-      const crownLayers: Array<[number, number, number, number, number]> = [
-        [-0.15, 0.34, 0.11, 0.145, 0.2],
-        [0.15, 0.34, 0.11, 0.145, -0.2],
-        [0, 0.39, -0.02, 0.165, 0],
-        [-0.2, 0.27, -0.2, 0.14, 0.3],
-        [0.2, 0.27, -0.2, 0.14, -0.3],
-        [0, 0.24, -0.28, 0.145, 0],
-        [-0.31, 0.13, -0.06, 0.11, 0.15],
-        [0.31, 0.13, -0.06, 0.11, -0.15],
+      innerCrown.position.y = 0.072;
+      innerCrown.scale.set(1.06, 0.98, 1.04);
+      innerCrown.rotation.x = -0.22;
+      hairGroup.add(innerCrown);
+
+      // 5 tousled curved front bangs sitting cleanly above eyebrows (y >= 0.22)
+      const bobBangs: Array<[number, number, number, number]> = [
+        [-0.22, 0.255, 0.305, -0.34],
+        [-0.11, 0.235, 0.355, -0.16],
+        [0.0, 0.228, 0.365, 0.04],
+        [0.115, 0.238, 0.352, 0.18],
+        [0.225, 0.26, 0.3, 0.34],
       ];
-      for (const [lx, ly, lz, lr, rz] of crownLayers) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(lr, 14, 10), hairMat);
-        puff.position.set(lx, ly, lz);
-        puff.scale.set(1.12, 0.82, 1.08);
-        puff.rotation.z = rz;
-        hairGroup.add(puff);
+      bobBangs.forEach(([tx, ty, tz, sweepX], idx) => {
+        addTaperedHairStrand(
+          hairGroup,
+          [
+            [tx * 0.42, 0.39, 0.11],
+            [tx * 0.84, 0.345, 0.265],
+            [tx + sweepX * 0.05, ty, tz],
+          ],
+          0.078,
+          0.038,
+          idx % 2 === 0 ? hairMat : hairHighlightMat,
+          1.12,
+          0.84,
+        );
+      });
+
+      // 4 layered sculpted crown & back volume locks
+      const bobCrownLocks: Array<{ pts: Array<[number, number, number]>; mat: THREE.Material }> = [
+        {
+          pts: [
+            [-0.14, 0.39, 0.12],
+            [-0.19, 0.44, -0.06],
+            [-0.17, 0.32, -0.33],
+          ],
+          mat: hairMat,
+        },
+        {
+          pts: [
+            [0.02, 0.41, 0.1],
+            [0.03, 0.465, -0.08],
+            [0.01, 0.31, -0.36],
+          ],
+          mat: hairHighlightMat,
+        },
+        {
+          pts: [
+            [0.15, 0.39, 0.12],
+            [0.2, 0.44, -0.06],
+            [0.18, 0.32, -0.33],
+          ],
+          mat: hairMat,
+        },
+        {
+          pts: [
+            [0.0, 0.33, -0.24],
+            [0.0, 0.22, -0.4],
+            [0.0, 0.11, -0.39],
+          ],
+          mat: hairShadeMat,
+        },
+      ];
+      for (const lock of bobCrownLocks) {
+        addTaperedHairStrand(hairGroup, lock.pts, 0.098, 0.05, lock.mat, 1.15, 0.92);
       }
-      // Tousled rounded forehead bangs
-      for (let bi = -2; bi <= 2; bi++) {
-        const bangLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.11, 8, 12), hairMat);
-        bangLock.position.set(bi * 0.095, 0.23 - Math.abs(bi) * 0.014, 0.3 - Math.abs(bi) * 0.024);
-        bangLock.rotation.x = 0.42;
-        bangLock.rotation.z = -bi * 0.24;
-        bangLock.scale.set(1.16, 0.96, 0.68);
-        hairGroup.add(bangLock);
+
+      // 2 side temple/nape framing locks cleanly above y = 0.085
+      for (const side of [-1, 1] as const) {
+        addTaperedHairStrand(
+          hairGroup,
+          [
+            [side * 0.26, 0.34, 0.06],
+            [side * 0.395, 0.23, -0.04],
+            [side * 0.365, 0.095, -0.15],
+          ],
+          0.084,
+          0.042,
+          hairMat,
+          1.04,
+          0.92,
+        );
       }
     } else if (charId === 'sanya') {
-      // Miro: rich voluminous rounded curls across crown and forehead
-      const baseCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.398, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
-        makeOverlayMat(hairMat.clone()),
-      );
-      baseCap.position.y = 0.048;
-      baseCap.scale.set(1.05, 1.0, 1.03);
-      baseCap.rotation.x = -0.22;
-      hairGroup.add(baseCap);
-      const curlOffsets: Array<[number, number, number, number]> = [
-        [0, 0.34, 0.19, 0.14],
-        [-0.14, 0.32, 0.19, 0.13],
-        [0.14, 0.32, 0.19, 0.13],
-        [-0.27, 0.25, 0.12, 0.12],
-        [0.27, 0.25, 0.12, 0.12],
-        [-0.08, 0.42, 0.02, 0.15],
-        [0.1, 0.41, 0.03, 0.145],
-        [0, 0.44, -0.09, 0.14],
-        [-0.23, 0.34, -0.09, 0.132],
-        [0.23, 0.34, -0.09, 0.132],
-        [0, 0.37, -0.19, 0.14],
-        [-0.16, 0.28, -0.26, 0.125],
-        [0.16, 0.28, -0.26, 0.125],
-        [0, 0.22, -0.32, 0.12],
-        [-0.31, 0.14, -0.08, 0.11],
-        [0.31, 0.14, -0.08, 0.11],
-        [-0.06, 0.26, 0.27, 0.105],
-        [0.08, 0.26, 0.26, 0.105],
+      // Miro: zero helmet cap! 13 rich sculpted multi-lobe 3D curls across crown, high hairline, temples & nape
+      const curlCore = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), hairShadeMat);
+      curlCore.position.set(0, 0.34, -0.04);
+      curlCore.scale.set(1.38, 0.72, 1.32);
+      hairGroup.add(curlCore);
+
+      const addSculptedCurl = (
+        x: number,
+        y: number,
+        z: number,
+        r: number,
+        mat: THREE.Material,
+        subDx: number,
+        subDy: number,
+      ) => {
+        const curlCluster = new THREE.Group();
+        curlCluster.position.set(x, y, z);
+        const mainLobe = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
+        mainLobe.scale.set(1.12, 0.92, 1.06);
+        mainLobe.castShadow = true;
+
+        const subLobe = new THREE.Mesh(new THREE.SphereGeometry(r * 0.68, 12, 10), hairHighlightMat);
+        subLobe.position.set(subDx * r * 0.58, subDy * r * 0.45, r * 0.24);
+        subLobe.scale.set(1.08, 0.88, 1.04);
+
+        const curlRing = new THREE.Mesh(
+          new THREE.TorusGeometry(r * 0.48, r * 0.22, 8, 14, Math.PI * 1.45),
+          mat,
+        );
+        curlRing.position.set(-subDx * r * 0.22, r * 0.22, r * 0.38);
+        curlRing.rotation.set(0.55, subDx * 0.4, subDy * 0.7);
+
+        curlCluster.add(mainLobe, subLobe, curlRing);
+        hairGroup.add(curlCluster);
+      };
+
+      const miroCurls: Array<[number, number, number, number, THREE.Material, number, number]> = [
+        // Front high hairline curls strictly above brows (y >= 0.28)
+        [0.0, 0.35, 0.28, 0.128, hairMat, 0.4, 0.7],
+        [-0.16, 0.325, 0.265, 0.124, hairHighlightMat, -0.6, 0.5],
+        [0.16, 0.325, 0.265, 0.124, hairMat, 0.6, 0.5],
+        // Upper temples (y >= 0.22)
+        [-0.31, 0.25, 0.15, 0.122, hairMat, -0.7, 0.3],
+        [0.31, 0.25, 0.15, 0.122, hairHighlightMat, 0.7, 0.3],
+        // Top crown curls
+        [-0.11, 0.44, 0.07, 0.142, hairHighlightMat, -0.4, 0.8],
+        [0.12, 0.435, 0.08, 0.138, hairMat, 0.5, 0.8],
+        [0.0, 0.46, -0.1, 0.136, hairMat, 0.2, 0.9],
+        [-0.25, 0.37, -0.1, 0.13, hairShadeMat, -0.7, 0.6],
+        [0.25, 0.37, -0.1, 0.13, hairShadeMat, 0.7, 0.6],
+        // Back & nape curls (base y >= 0.08)
+        [-0.17, 0.27, -0.32, 0.128, hairShadeMat, -0.5, -0.4],
+        [0.17, 0.27, -0.32, 0.128, hairMat, 0.5, -0.4],
+        [0.0, 0.21, -0.37, 0.126, hairShadeMat, 0.3, -0.5],
       ];
-      for (const [cx, cy, cz, cr] of curlOffsets) {
-        const curl = new THREE.Mesh(new THREE.SphereGeometry(cr, 14, 12), hairMat);
-        curl.position.set(cx, cy, cz);
-        hairGroup.add(curl);
+      for (const [cx, cy, cz, cr, cmat, dx, dy] of miroCurls) {
+        addSculptedCurl(cx, cy, cz, cr, cmat, dx, dy);
       }
     } else if (charId === 'dima') {
-      // Oliver: stylish voluminous smooth waves + curved swept quiff (zero spikes)
+      // Oliver: 9 sculpted 3D strands — dynamic curved quiff crest, lifted upward-and-sideways bangs above brows, full temples & cowlick
       const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.4, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
-        makeOverlayMat(hairMat.clone()),
+        new THREE.SphereGeometry(0.422, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
+        hairShadeMat,
       );
-      hairCap.position.y = 0.032;
-      hairCap.scale.set(1.05, 1.0, 1.03);
+      hairCap.position.y = 0.074;
+      hairCap.scale.set(1.05, 0.98, 1.03);
       hairCap.rotation.x = -0.22;
       hairGroup.add(hairCap);
-      const locks: Array<[number, number, number, number, number]> = [
-        [-0.1, 0.35, 0.2, 0.145, -0.25],
-        [0.12, 0.34, 0.19, 0.145, 0.28],
-        [0.02, 0.41, 0.09, 0.16, 0.08],
-        [-0.25, 0.27, 0.12, 0.13, -0.55],
-        [0.26, 0.28, 0.12, 0.13, 0.55],
-        [-0.19, 0.36, -0.1, 0.14, -0.3],
-        [0.2, 0.35, -0.1, 0.14, 0.3],
-        [0, 0.29, -0.25, 0.14, 0],
-      ];
-      for (const [lx, ly, lz, lr, rz] of locks) {
-        const wave = new THREE.Mesh(new THREE.SphereGeometry(lr, 14, 12), hairMat);
-        wave.position.set(lx, ly, lz);
-        wave.scale.set(1.15, 0.84, 1.06);
-        wave.rotation.z = rz;
-        hairGroup.add(wave);
+
+      // 1. Signature curved swept quiff crest
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          [-0.08, 0.31, 0.315],
+          [0.02, 0.455, 0.235],
+          [0.075, 0.475, 0.04],
+          [0.04, 0.39, -0.22],
+        ],
+        0.104,
+        0.056,
+        hairHighlightMat,
+        1.18,
+        0.96,
+      );
+
+      // 2-4. Three lifted upward-and-sideways bangs strictly above eyebrows (y >= 0.23)
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          [-0.17, 0.26, 0.32],
+          [-0.08, 0.35, 0.315],
+          [0.03, 0.395, 0.255],
+        ],
+        0.068,
+        0.038,
+        hairMat,
+        1.1,
+        0.86,
+      );
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          [0.02, 0.235, 0.35],
+          [0.14, 0.305, 0.335],
+          [0.25, 0.34, 0.235],
+        ],
+        0.07,
+        0.038,
+        hairMat,
+        1.1,
+        0.86,
+      );
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          [-0.24, 0.245, 0.27],
+          [-0.29, 0.325, 0.195],
+          [-0.22, 0.385, 0.07],
+        ],
+        0.066,
+        0.036,
+        hairHighlightMat,
+        1.08,
+        0.88,
+      );
+
+      // 5-6. Full sculpted temple side-sweeps
+      for (const side of [-1, 1] as const) {
+        addTaperedHairStrand(
+          hairGroup,
+          [
+            [side * 0.23, 0.36, 0.1],
+            [side * 0.375, 0.245, 0.06],
+            [side * 0.365, 0.105, -0.06],
+          ],
+          0.088,
+          0.042,
+          hairMat,
+          1.05,
+          0.9,
+        );
       }
-      // Smooth curved wave crest using TubeGeometry + spherical end caps
-      const quiffCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.1, 0.29, 0.28),
-        new THREE.Vector3(0.02, 0.42, 0.22),
-        new THREE.Vector3(0.08, 0.45, 0.04),
-        new THREE.Vector3(0.04, 0.38, -0.18),
-      ]);
-      const quiffTube = new THREE.Mesh(new THREE.TubeGeometry(quiffCurve, 16, 0.105, 12, false), hairMat);
-      quiffTube.scale.set(1.25, 0.92, 1.0);
-      const qCapF = new THREE.Mesh(new THREE.SphereGeometry(0.102, 10, 8), hairMat);
-      qCapF.position.set(-0.08, 0.29, 0.28);
-      const qCapB = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), hairMat);
-      qCapB.position.set(0.032, 0.38, -0.18);
-      hairGroup.add(quiffTube, qCapF, qCapB);
-      for (const sx of [-0.14, 0.02, 0.16]) {
-        const softLock = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.12, 8, 12), hairMat);
-        softLock.position.set(sx, 0.245, 0.285);
-        softLock.rotation.x = 0.52;
-        softLock.rotation.z = -sx * 1.1;
-        softLock.scale.set(1.08, 0.95, 0.68);
-        hairGroup.add(softLock);
+
+      // 7. Crown cowlick strand
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          [0.03, 0.42, -0.05],
+          [0.09, 0.495, -0.11],
+          [0.16, 0.485, -0.19],
+        ],
+        0.055,
+        0.024,
+        hairHighlightMat,
+        1.05,
+        0.95,
+      );
+
+      // 8-9. Layered back nape locks
+      for (const side of [-1, 1] as const) {
+        addTaperedHairStrand(
+          hairGroup,
+          [
+            [side * 0.14, 0.36, -0.2],
+            [side * 0.15, 0.23, -0.375],
+            [side * 0.1, 0.105, -0.365],
+          ],
+          0.094,
+          0.048,
+          hairShadeMat,
+          1.12,
+          0.92,
+        );
       }
     } else {
-      // Kiro: thick rounded swept cartoon hair made of smooth rounded pillows & waves (zero cones/spikes)
-      const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.4, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
-        makeOverlayMat(hairMat.clone()),
+      // Kiro: zero protruding helmet dome! 10 thick multi-layered curved 3D locks with lifted bangs above brows
+      const tuckedCore = new THREE.Mesh(
+        new THREE.SphereGeometry(0.418, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.36),
+        hairShadeMat,
       );
-      hairCap.position.y = 0.032;
-      hairCap.scale.set(1.05, 1.0, 1.03);
-      hairCap.rotation.x = -0.24;
-      hairGroup.add(hairCap);
-      const basePuff = new THREE.Mesh(new THREE.SphereGeometry(0.255, 16, 14), hairMat);
-      basePuff.position.set(0.02, 0.345, 0.04);
-      basePuff.scale.set(1.24, 0.72, 1.18);
-      basePuff.rotation.x = -0.2;
-      hairGroup.add(basePuff);
-      const smoothSweeps: Array<[number, number, number, number, number, number, number]> = [
-        [0, 0.43, 0.14, 0.095, 0.16, 0.48, 0],
-        [-0.14, 0.41, 0.13, 0.088, 0.15, 0.42, 0.32],
-        [0.14, 0.41, 0.13, 0.088, 0.15, 0.42, -0.32],
-        [-0.08, 0.45, -0.04, 0.095, 0.15, -0.18, 0.2],
-        [0.1, 0.44, -0.05, 0.095, 0.15, -0.2, -0.22],
-        [-0.24, 0.33, 0.07, 0.085, 0.14, 0.2, 0.62],
-        [0.24, 0.33, 0.07, 0.085, 0.14, 0.2, -0.62],
-        [0, 0.36, -0.21, 0.1, 0.16, -0.58, 0],
+      tuckedCore.position.y = 0.135;
+      tuckedCore.scale.set(1.04, 0.94, 1.02);
+      tuckedCore.rotation.x = -0.24;
+      hairGroup.add(tuckedCore);
+
+      const kiroLocks: Array<{ pts: Array<[number, number, number]>; r0: number; r1: number; mat: THREE.Material }> = [
+        // 3 lifted thick swept front bangs strictly above Kiro's sharp brows (y >= 0.225)
+        {
+          pts: [
+            [-0.04, 0.43, 0.1],
+            [-0.09, 0.365, 0.285],
+            [-0.17, 0.235, 0.355],
+          ],
+          r0: 0.092,
+          r1: 0.036,
+          mat: hairMat,
+        },
+        {
+          pts: [
+            [0.04, 0.445, 0.11],
+            [0.02, 0.37, 0.3],
+            [0.05, 0.23, 0.37],
+          ],
+          r0: 0.096,
+          r1: 0.038,
+          mat: hairHighlightMat,
+        },
+        {
+          pts: [
+            [0.14, 0.42, 0.09],
+            [0.18, 0.345, 0.275],
+            [0.24, 0.23, 0.32],
+          ],
+          r0: 0.088,
+          r1: 0.036,
+          mat: hairMat,
+        },
+        // 2 dramatic side-temple sweeping locks
+        {
+          pts: [
+            [-0.22, 0.39, 0.04],
+            [-0.355, 0.28, 0.11],
+            [-0.375, 0.11, 0.12],
+          ],
+          r0: 0.088,
+          r1: 0.038,
+          mat: hairShadeMat,
+        },
+        {
+          pts: [
+            [0.22, 0.39, 0.04],
+            [0.355, 0.28, 0.11],
+            [0.375, 0.11, 0.12],
+          ],
+          r0: 0.088,
+          r1: 0.038,
+          mat: hairShadeMat,
+        },
+        // 3 swept upper-crown sculpted locks
+        {
+          pts: [
+            [-0.12, 0.435, -0.02],
+            [-0.19, 0.465, -0.17],
+            [-0.24, 0.36, -0.34],
+          ],
+          r0: 0.098,
+          r1: 0.044,
+          mat: hairMat,
+        },
+        {
+          pts: [
+            [0.01, 0.46, -0.02],
+            [0.02, 0.495, -0.18],
+            [0.01, 0.36, -0.37],
+          ],
+          r0: 0.104,
+          r1: 0.046,
+          mat: hairHighlightMat,
+        },
+        {
+          pts: [
+            [0.13, 0.435, -0.02],
+            [0.2, 0.465, -0.17],
+            [0.24, 0.36, -0.34],
+          ],
+          r0: 0.098,
+          r1: 0.044,
+          mat: hairMat,
+        },
+        // 2 full layered back nape locks
+        {
+          pts: [
+            [-0.13, 0.34, -0.24],
+            [-0.15, 0.21, -0.39],
+            [-0.11, 0.09, -0.38],
+          ],
+          r0: 0.098,
+          r1: 0.046,
+          mat: hairShadeMat,
+        },
+        {
+          pts: [
+            [0.13, 0.34, -0.24],
+            [0.15, 0.21, -0.39],
+            [0.11, 0.09, -0.38],
+          ],
+          r0: 0.098,
+          r1: 0.046,
+          mat: hairShadeMat,
+        },
       ];
-      for (const [sx, sy, sz, sr, slen, rx, rz] of smoothSweeps) {
-        const lock = new THREE.Mesh(new THREE.CapsuleGeometry(sr, slen, 8, 12), hairMat);
-        lock.position.set(sx, sy, sz);
-        lock.rotation.set(rx, 0, rz);
-        lock.scale.set(1.05, 1.0, 0.78);
-        hairGroup.add(lock);
-      }
-      for (const side of [-1, 1] as const) {
-        const templeSweep = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.13, 8, 12), hairMat);
-        templeSweep.position.set(side * 0.275, 0.205, 0.235);
-        templeSweep.rotation.x = 0.35;
-        templeSweep.rotation.z = side * 0.22;
-        templeSweep.scale.set(0.92, 1.0, 0.74);
-        hairGroup.add(templeSweep);
+      for (const kl of kiroLocks) {
+        addTaperedHairStrand(hairGroup, kl.pts, kl.r0, kl.r1, kl.mat, 1.1, 0.9);
       }
     }
   } else {
-    // Still render subtle base scalp inside cap/helmet seams so no bare skin gaps peek out
+    // Subtle scalp liner tucked safely under hats/helmets with base y >= 0.075 and polygonOffset -3
     const hairMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.388, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      makeOverlayMat(hairMat.clone()),
+      new THREE.SphereGeometry(0.392, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.46),
+      hairShadeMat,
     );
-    hairMesh.position.y = 0.025;
-    hairMesh.scale.set(1.04, 0.98, 1.02);
+    hairMesh.position.y = 0.075;
+    hairMesh.scale.set(1.04, 0.96, 1.02);
     hairMesh.rotation.x = -0.24;
     hairGroup.add(hairMesh);
   }
@@ -2897,20 +3192,20 @@ function addSkinAccessory(
     }
     case 'cap': {
       const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(0.4, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.46),
+        new THREE.SphereGeometry(0.415, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.45),
         makeOverlayMat(accentMat.clone()),
       );
-      dome.position.y = hy + 0.13;
+      dome.position.y = hy + 0.125;
       dome.scale.set(1.04, 0.98, 1.02);
       dome.rotation.x = -0.18;
       const visor = new THREE.Mesh(
         new THREE.CylinderGeometry(0.31, 0.34, 0.036, 16, 1, false, -0.68, 1.36),
         makeOverlayMat(secondaryMat.clone()),
       );
-      visor.position.set(0, hy + 0.21, 0.23);
+      visor.position.set(0, hy + 0.21, 0.24);
       visor.rotation.x = -0.14;
       const badge = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), makeOverlayMat(secondaryMat.clone()));
-      badge.position.set(0, hy + 0.32, 0.35);
+      badge.position.set(0, hy + 0.325, 0.36);
       badge.scale.z = 0.45;
       head.add(dome, visor, badge);
       break;
@@ -3031,19 +3326,19 @@ function addSkinAccessory(
       const padMat = isBobStarter
         ? new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 })
         : secondaryMat;
-      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.415, 0.044, 10, 24, Math.PI), hpMat);
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.452, 0.044, 10, 24, Math.PI), hpMat);
       arc.position.y = hy + 0.05;
       const cupGeo = new THREE.CylinderGeometry(0.145, 0.145, 0.11, 16);
       const cupL = new THREE.Mesh(cupGeo, hpMat);
       cupL.rotation.z = Math.PI / 2;
-      cupL.position.set(-0.4, hy + 0.01, 0);
+      cupL.position.set(-0.435, hy + 0.01, 0);
       const cupR = cupL.clone();
-      cupR.position.x = 0.4;
+      cupR.position.x = 0.435;
       const ringL = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 8, 16), padMat);
       ringL.rotation.y = Math.PI / 2;
-      ringL.position.set(-0.455, hy + 0.01, 0);
+      ringL.position.set(-0.49, hy + 0.01, 0);
       const ringR = ringL.clone();
-      ringR.position.x = 0.455;
+      ringR.position.x = 0.49;
       head.add(arc, cupL, cupR, ringL, ringR);
 
       if (isBobStarter) {

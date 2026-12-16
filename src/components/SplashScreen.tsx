@@ -13,39 +13,58 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ lang, onComplete }) 
   const [stage, setStage] = useState<1 | 2>(1);
   const completedRef = useRef(false);
   const playedStageRef = useRef<number>(0);
+  const stage2TimerRef = useRef<number | null>(null);
+  const endTimerRef = useRef<number | null>(null);
+
+  const clearSplashTimers = () => {
+    if (stage2TimerRef.current !== null) {
+      window.clearTimeout(stage2TimerRef.current);
+      stage2TimerRef.current = null;
+    }
+    if (endTimerRef.current !== null) {
+      window.clearTimeout(endTimerRef.current);
+      endTimerRef.current = null;
+    }
+  };
 
   const finishSplash = () => {
     if (completedRef.current) return;
     completedRef.current = true;
-    AudioEngine.playSplashToMenu();
+    clearSplashTimers();
+    AudioEngine.stopSplashAudio();
     onComplete();
   };
 
   useEffect(() => {
+    AudioEngine.beginSplash();
+
     // Attempt immediate audio playback if AudioContext is already allowed
     if (playedStageRef.current !== 1) {
       playedStageRef.current = 1;
       AudioEngine.playSplashStudioChime();
     }
 
-    const stage2Timer = window.setTimeout(() => {
+    stage2TimerRef.current = window.setTimeout(() => {
+      if (completedRef.current) return;
       setStage(2);
       playedStageRef.current = 2;
       AudioEngine.playSplashSodaBurp();
     }, 2500);
 
-    const endTimer = window.setTimeout(() => {
+    endTimerRef.current = window.setTimeout(() => {
       finishSplash();
     }, 5500);
 
     return () => {
-      window.clearTimeout(stage2Timer);
-      window.clearTimeout(endTimer);
+      completedRef.current = true;
+      clearSplashTimers();
+      AudioEngine.stopSplashAudio();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleInteractUnlock = () => {
+    if (completedRef.current) return;
     AudioEngine.unlock();
     if (stage === 1 && playedStageRef.current < 1) {
       playedStageRef.current = 1;
@@ -145,8 +164,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ lang, onComplete }) 
       {/* Subtle Skip button */}
       <button
         type="button"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+        }}
         onClick={(e) => {
           e.stopPropagation();
+          AudioEngine.unlock();
           finishSplash();
         }}
         className="fixed bottom-5 right-5 z-10 px-4 py-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700/80 text-zinc-300 hover:text-white text-xs sm:text-sm font-bold tracking-wide transition cursor-pointer"

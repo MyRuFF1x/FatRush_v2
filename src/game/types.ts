@@ -668,6 +668,7 @@ export interface SaveData {
   skinResetV2?: boolean;
   claimedIndexCharacters?: CharacterId[];
   claimedIndexMasterPet?: boolean;
+  statusMotto?: string;
 }
 
 export interface PlayerDerivedStats {
@@ -1171,6 +1172,7 @@ export interface CloudUserProfile {
   selectedSkinId: string;
   clanId?: string | null;
   clanTag?: string | null;
+  statusMotto?: string;
   friends: string[]; // array of nicknameLower
   saveData: SaveData;
 }
@@ -1204,6 +1206,8 @@ export interface PublicPlayerProfile {
   gamesPlayed: number;
   respectCount: number;
   respectGivenByMe?: boolean;
+  isFriendByMe?: boolean;
+  statusMotto?: string;
   globalRank?: number | null;
   unlockedSkinsCount?: number;
   totalSkinsCount?: number;

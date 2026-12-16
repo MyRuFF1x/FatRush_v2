@@ -470,6 +470,13 @@ export interface TranslationDict {
     loginRequiredHint: string;
     accountManagementTitle: string;
     changePasswordBtn: string;
+    mottoLabel: string;
+    mottoPlaceholder: string;
+    mottoEmpty: string;
+    mottoEditBtn: string;
+    mottoSaveBtn: string;
+    mottoCancelBtn: string;
+    giftMaxBtn: string;
   };
   lobby: {
     onlinePlayersPrefix: string;
@@ -961,7 +968,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
     },
     modes: {
-      endless: { name: 'Бесконечный', desc: 'Выживай без потолка веса, следи за энергией и бей рекорды' },
+      endless: { name: 'Классический режим', desc: 'Выживай без потолка веса, следи за энергией и бей рекорды' },
       special: { name: 'ОСОБОЕ ИСПЫТАНИЕ', desc: 'Уникальный челлендж дня с особыми правилами (+400 монет)' },
       ranked: { name: '🏆 РЕЙТИНГ', desc: 'Соревновательные матчи 1v1 и 2v2 на кубки и лиги!' },
     },
@@ -1559,9 +1566,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       notFound: 'Профиль не найден',
       close: 'Закрыть',
       respectLabel: 'Респект',
-      respectBtn: '🤝 Дать пять (Респект)',
-      respectGivenBtn: '✅ Респект отправлен',
-      giftCoinsBtn: '🎁 Подарить монеты',
+      respectBtn: '👍 Респект',
+      respectGivenBtn: '👍 Респект дан',
+      giftCoinsBtn: 'Подарить',
       giftCoinsTitle: 'Подарить монеты игроку',
       giftCoinsAmountLabel: 'Сумма (1 – 100 000)',
       giftCoinsSendBtn: 'Отправить подарок',
@@ -1569,18 +1576,25 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       giftCoinsSuccess: 'Подарок успешно отправлен!',
       giftCoinsInvalid: 'Укажите сумму от 1 до 100 000 монет',
       giftCoinsNoFunds: 'Недостаточно монет на балансе',
-      addFriendBtn: '➕ Добавить в друзья',
-      friendRequestSent: '✅ Заявка отправлена',
-      alreadyFriendsBadge: '👥 В друзьях',
-      writeMessageBtn: '💬 Написать сообщение',
-      inviteLobbyBtn: '⚔️ Позвать в лобби',
-      inviteLobbySent: '📨 Приглашение отправлено!',
+      addFriendBtn: 'Добавить в друзья',
+      friendRequestSent: 'Заявка отправлена',
+      alreadyFriendsBadge: '✓ В друзьях',
+      writeMessageBtn: 'Написать',
+      inviteLobbyBtn: 'Пригласить',
+      inviteLobbySent: 'Приглашение отправлено!',
       globalRankLabel: 'Место в мире',
       indexProgressLabel: 'Индекс скинов',
       selfProfileBadge: 'Твой профиль',
       loginRequiredHint: 'Войди в облачный аккаунт, чтобы дарить монеты, ставить респект и писать друзьям.',
       accountManagementTitle: 'Управление аккаунтом',
       changePasswordBtn: '🔑 Изменить пароль',
+      mottoLabel: 'Статус',
+      mottoPlaceholder: 'Напиши статус или девиз (до 60 симв.)...',
+      mottoEmpty: 'Статус не указан',
+      mottoEditBtn: 'Изменить',
+      mottoSaveBtn: 'Сохранить',
+      mottoCancelBtn: 'Отмена',
+      giftMaxBtn: 'МАКС',
     },
     lobby: {
       onlinePlayersPrefix: 'В сети сейчас:',
@@ -2017,9 +2031,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyLink: 'Скопировать ссылку',
       copied: 'Скопировано!',
       hostBadge: 'ХОСТ',
-      ready: 'Готов',
-      notReady: 'Не готов',
-      toggleReady: 'ГОТОВ',
+      ready: 'ГОТОВ!',
+      notReady: 'НЕ ГОТОВ',
+      toggleReady: 'ГОТОВ!',
       startMatch: 'СТАРТ МАТЧА',
       waitingHost: 'Ждём запуска от хоста...',
       needReadyHint: 'Все игроки должны нажать «Готов»',
@@ -2167,7 +2181,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         {
           targetId: 'modes',
           title: 'Режимы игры и Онлайн',
-          desc: 'Выбирай Бесконечный режим, Особое испытание дня или командные 3D-схватки 1v1–4v4 с друзьями.',
+          desc: 'Выбирай Классический режим, Особое испытание дня или командные 3D-схватки 1v1–4v4 с друзьями.',
         },
         {
           targetId: 'characters',
@@ -2199,7 +2213,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stage2Steps: {
         1: {
           title: 'Шаг 1/5: Движение, прыжок и рывок',
-          desc: 'Управляй бойцом (WASD), прыгни (Пробел) и сделай Рывок (Shift). В Бесконечном режиме прыжок тратит -1.5 кг, а спринт -2 кг/сек!',
+          desc: 'Управляй бойцом (WASD), прыгни (Пробел) и сделай Рывок (Shift). В Классическом режиме прыжок тратит -1.5 кг, а спринт -2 кг/сек!',
           checks: { move: 'Движение (WASD)', jump: 'Прыжок (Пробел)', dash: 'Рывок (Shift)' },
         },
         2: {
@@ -2311,7 +2325,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
     },
     modes: {
-      endless: { name: 'Endless', desc: 'Grow endlessly without a weight cap and set records' },
+      endless: { name: 'Classic Mode', desc: 'Grow endlessly without a weight cap and set records' },
       special: { name: 'SPECIAL CHALLENGE', desc: 'Unique daily challenge with custom rules (+400 coins)' },
       ranked: { name: '🏆 RANKED', desc: 'Competitive 1v1 & 2v2 matches for trophies & leagues!' },
     },
@@ -2909,9 +2923,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       notFound: 'Profile not found',
       close: 'Close',
       respectLabel: 'Respect',
-      respectBtn: '🤝 High Five (Respect)',
-      respectGivenBtn: '✅ Respect Sent',
-      giftCoinsBtn: '🎁 Gift Coins',
+      respectBtn: '👍 Respect',
+      respectGivenBtn: '👍 Respected',
+      giftCoinsBtn: 'Gift',
       giftCoinsTitle: 'Send Coin Gift',
       giftCoinsAmountLabel: 'Amount (1 – 100,000)',
       giftCoinsSendBtn: 'Send Gift',
@@ -2919,18 +2933,25 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       giftCoinsSuccess: 'Gift delivered!',
       giftCoinsInvalid: 'Enter an amount from 1 to 100,000 coins',
       giftCoinsNoFunds: 'Insufficient coins',
-      addFriendBtn: '➕ Add Friend',
-      friendRequestSent: '✅ Request Sent',
-      alreadyFriendsBadge: '👥 Friends',
-      writeMessageBtn: '💬 Message',
-      inviteLobbyBtn: '⚔️ Invite to Lobby',
-      inviteLobbySent: '📨 Invite Sent!',
+      addFriendBtn: 'Add Friend',
+      friendRequestSent: 'Request Sent',
+      alreadyFriendsBadge: '✓ Friends',
+      writeMessageBtn: 'Message',
+      inviteLobbyBtn: 'Invite',
+      inviteLobbySent: 'Invite Sent!',
       globalRankLabel: 'Global Rank',
       indexProgressLabel: 'Skin Index',
       selfProfileBadge: 'Your Profile',
       loginRequiredHint: 'Sign in to gift coins, give respect, or message friends.',
       accountManagementTitle: 'Account Management',
       changePasswordBtn: '🔑 Change Password',
+      mottoLabel: 'Status',
+      mottoPlaceholder: 'Write a status or motto (up to 60 chars)...',
+      mottoEmpty: 'No status set',
+      mottoEditBtn: 'Edit',
+      mottoSaveBtn: 'Save',
+      mottoCancelBtn: 'Cancel',
+      giftMaxBtn: 'MAX',
     },
     lobby: {
       onlinePlayersPrefix: 'Online now:',
@@ -3367,9 +3388,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyLink: 'Copy Invite Link',
       copied: 'Copied!',
       hostBadge: 'HOST',
-      ready: 'Ready',
-      notReady: 'Not Ready',
-      toggleReady: 'READY',
+      ready: 'READY!',
+      notReady: 'NOT READY',
+      toggleReady: 'READY!',
       startMatch: 'START MATCH',
       waitingHost: 'Waiting for host to start...',
       needReadyHint: 'All players must be Ready',
@@ -3517,7 +3538,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         {
           targetId: 'modes',
           title: 'Game Modes & Online',
-          desc: 'Pick Endless survival, the daily Special Challenge, or team 1v1–4v4 dual-platform brawls with friends.',
+          desc: 'Pick Classic Mode, the daily Special Challenge, or team 1v1–4v4 dual-platform brawls with friends.',
         },
         {
           targetId: 'characters',
@@ -3549,7 +3570,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stage2Steps: {
         1: {
           title: 'Step 1/5: Move, Jump & Dash',
-          desc: 'Move around (WASD), Jump (Space), and Dash (Shift). In Endless mode, jumping costs -1.5 kg and sprinting drains -2 kg/s!',
+          desc: 'Move around (WASD), Jump (Space), and Dash (Shift). In Classic Mode, jumping costs -1.5 kg and sprinting drains -2 kg/s!',
           checks: { move: 'Move (WASD)', jump: 'Jump (Space)', dash: 'Dash (Shift)' },
         },
         2: {
@@ -3661,7 +3682,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
     },
     modes: {
-      endless: { name: 'Infinito', desc: 'Crece sin límite de peso y rompe récords' },
+      endless: { name: 'Modo Clásico', desc: 'Crece sin límite de peso y rompe récords' },
       special: { name: 'DESAFÍO ESPECIAL', desc: 'Reto diario único con reglas especiales (+400 monedas)' },
       ranked: { name: '🏆 CLASIFICATORIA', desc: '¡Duelos 1v1 y 2v2 por trofeos y ligas!' },
     },
@@ -4259,9 +4280,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       notFound: 'Perfil no encontrado',
       close: 'Cerrar',
       respectLabel: 'Respeto',
-      respectBtn: '🤝 Chocar esos cinco (Respeto)',
-      respectGivenBtn: '✅ Respeto enviado',
-      giftCoinsBtn: '🎁 Regalar monedas',
+      respectBtn: '👍 Respeto',
+      respectGivenBtn: '👍 Respeto dado',
+      giftCoinsBtn: 'Regalar',
       giftCoinsTitle: 'Enviar monedas de regalo',
       giftCoinsAmountLabel: 'Cantidad (1 – 100 000)',
       giftCoinsSendBtn: 'Enviar regalo',
@@ -4269,18 +4290,25 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       giftCoinsSuccess: '¡Regalo enviado!',
       giftCoinsInvalid: 'Ingresa un monto entre 1 y 100 000 monedas',
       giftCoinsNoFunds: 'Monedas insuficientes',
-      addFriendBtn: '➕ Añadir amigo',
-      friendRequestSent: '✅ Solicitud enviada',
-      alreadyFriendsBadge: '👥 Ya son amigos',
-      writeMessageBtn: '💬 Enviar mensaje',
-      inviteLobbyBtn: '⚔️ Invitar a sala',
-      inviteLobbySent: '📨 ¡Invitación enviada!',
+      addFriendBtn: 'Añadir amigo',
+      friendRequestSent: 'Solicitud enviada',
+      alreadyFriendsBadge: '✓ Amigos',
+      writeMessageBtn: 'Mensaje',
+      inviteLobbyBtn: 'Invitar',
+      inviteLobbySent: '¡Invitación enviada!',
       globalRankLabel: 'Rango Mundial',
       indexProgressLabel: 'Álbum de aspectos',
       selfProfileBadge: 'Tu perfil',
       loginRequiredHint: 'Inicia sesión en la nube para regalar monedas, dar respeto y chatear.',
       accountManagementTitle: 'Gestión de cuenta',
       changePasswordBtn: '🔑 Cambiar contraseña',
+      mottoLabel: 'Estado',
+      mottoPlaceholder: 'Escribe tu estado o lema (hasta 60 car.)...',
+      mottoEmpty: 'Sin estado',
+      mottoEditBtn: 'Editar',
+      mottoSaveBtn: 'Guardar',
+      mottoCancelBtn: 'Cancelar',
+      giftMaxBtn: 'MÁX',
     },
     lobby: {
       onlinePlayersPrefix: 'En línea ahora:',
@@ -4717,9 +4745,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       copyLink: 'Copiar Enlace',
       copied: '¡Copiado!',
       hostBadge: 'LÍDER',
-      ready: 'Listo',
-      notReady: 'No listo',
-      toggleReady: 'LISTO',
+      ready: '¡LISTO!',
+      notReady: 'NO LISTO',
+      toggleReady: '¡LISTO!',
       startMatch: 'INICIAR PARTIDA',
       waitingHost: 'Esperando al líder...',
       needReadyHint: 'Todos deben marcar Listo',
@@ -4867,7 +4895,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         {
           targetId: 'modes',
           title: 'Modos de Juego y Online',
-          desc: 'Elige modo Infinito, Desafío Especial diario o batallas por equipos 1v1–4v4 en plataformas paralelas.',
+          desc: 'Elige Modo Clásico, Desafío Especial diario o batallas por equipos 1v1–4v4 en plataformas paralelas.',
         },
         {
           targetId: 'characters',
@@ -4899,7 +4927,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       stage2Steps: {
         1: {
           title: 'Paso 1/5: Moverse, Saltar y Impulso',
-          desc: 'Muévete (WASD), Salta (Espacio) y haz Impulso (Shift). En modo Infinito, saltar cuesta -1.5 kg y esprintar -2 kg/s.',
+          desc: 'Muévete (WASD), Salta (Espacio) y haz Impulso (Shift). En Modo Clásico, saltar cuesta -1.5 kg y esprintar -2 kg/s.',
           checks: { move: 'Moverse (WASD)', jump: 'Saltar (Espacio)', dash: 'Impulso (Shift)' },
         },
         2: {
