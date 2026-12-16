@@ -275,9 +275,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     [-0.245, 0.368 * 1.05, 0.272, 0.004, 0.078], // Hips: 1.05x flare (~0.386) + soft rear contour
     [-0.135, 0.336, 0.256, 0.002, 0.04],
     [-0.02, 0.368 * 0.72, 0.368 * 0.68, 0.0, 0.0], // Narrow waist: 0.72x (~0.265) / 0.68x (~0.250)
-    [0.08, 0.296, 0.248, 0.028, 0.0],
-    [0.18, 0.326, 0.248, 0.094, 0.002], // Soft forward cosine bust curve
-    [0.29, 0.308, 0.222, 0.022, 0.0],
+    [0.08, 0.302, 0.252, 0.032, 0.0],
+    [0.18, 0.328, 0.264, 0.052, 0.002], // Broad, smooth rounded chest curve
+    [0.29, 0.306, 0.232, 0.024, 0.0],
     [0.37, 0.195, 0.172, 0.003, 0.0],
     [0.41, 0.138, 0.128, 0.0, 0.0],
     [0.422, 0.01, 0.01, 0.0, 0.0],
@@ -332,14 +332,35 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     const dirZ = Math.cos(angle);
     const poleFade = Math.min(1, Math.max(0, (rx - 0.015) / 0.1));
     const effOff = offset * poleFade;
-    // Smooth C1 raised-cosine forward chest & rear hip curves (no spheres or sharp edges)
-    const frontMask = dirZ > 0 ? 0.5 * (1 - Math.cos(Math.PI * Math.pow(dirZ, 0.85))) : 0;
-    const backMask = dirZ < 0 ? 0.5 * (1 - Math.cos(Math.PI * Math.pow(-dirZ, 0.85))) : 0;
+    // Broad C1-continuous chest & hip curves (zero center peak at X=0)
+    const frontMask = dirZ > 0 ? dirZ * dirZ : 0;
+    const backMask = dirZ < 0 ? dirZ * dirZ : 0;
     return new THREE.Vector3(
       dirX * (rx + effOff),
       y,
       dirZ * (rz + effOff) + bustZ * frontMask - gluteZ * backMask,
     );
+  };
+
+  const weldLatheSeamNormals = (
+    geo: THREE.BufferGeometry,
+    radialSegs: number,
+    profileLen: number,
+  ) => {
+    const norm = geo.attributes.normal as THREE.BufferAttribute | undefined;
+    if (!norm) return;
+    for (let j = 0; j < profileLen; j++) {
+      const i0 = j;
+      const i1 = radialSegs * profileLen + j;
+      if (i1 >= norm.count) break;
+      const nx = norm.getX(i0) + norm.getX(i1);
+      const ny = norm.getY(i0) + norm.getY(i1);
+      const nz = norm.getZ(i0) + norm.getZ(i1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      norm.setXYZ(i0, nx / len, ny / len, nz / len);
+      norm.setXYZ(i1, nx / len, ny / len, nz / len);
+    }
+    norm.needsUpdate = true;
   };
 
   const buildKiwiDeformedLathe = (
@@ -349,11 +370,14 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     capBottom = false,
     capTop = false,
     rings = 24,
+    taperKiwiPelvis = false,
   ): THREE.LatheGeometry => {
+    const radialSegs = 44;
     const pts: THREE.Vector2[] = [];
     const safeMin = Math.max(-0.38, yMin);
     const safeMax = Math.min(0.422, yMax);
     if (capBottom && safeMin > -0.375) {
+      pts.push(new THREE.Vector2(0.01, safeMin - 0.005));
       pts.push(new THREE.Vector2(Math.max(0.02, 0.92), safeMin));
     }
     for (let r = 0; r <= rings; r++) {
@@ -363,7 +387,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     if (capTop && safeMax < 0.418) {
       pts.push(new THREE.Vector2(Math.max(0.02, 0.92), safeMax));
     }
-    const geo = new THREE.LatheGeometry(pts, 36);
+    // Start phi at Math.PI so the seam sits at the back (-Z) rather than front chest (+Z), then weld normals
+    const geo = new THREE.LatheGeometry(pts, radialSegs, Math.PI, Math.PI * 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let vi = 0; vi < pos.count; vi++) {
       const vx = pos.getX(vi);
@@ -375,27 +400,43 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         continue;
       }
       const angle = Math.atan2(vx, vz);
-      const isInnerLip = planar < 0.96;
-      const effOffset = isInnerLip ? Math.max(-0.008, radialOffset - 0.016) : radialOffset;
+      const isCenterCap = planar < 0.05;
+      const isInnerLip = !isCenterCap && planar < 0.96;
+      const effOffset = isInnerLip
+        ? radialOffset > 0
+          ? Math.max(0.005, radialOffset - 0.01)
+          : 0
+        : radialOffset;
       const p = evalKiwiSurfacePoint(vy, angle, effOffset);
-      pos.setXYZ(vi, p.x, p.y, p.z);
+      if (isCenterCap) {
+        pos.setXYZ(vi, p.x * 0.02, vy, p.z * 0.02);
+      } else if (taperKiwiPelvis && vy < -0.08) {
+        const tBot = Math.min(1, Math.max(0, (-0.08 - vy) / 0.115));
+        const shrink = 1 - 0.48 * tBot * tBot;
+        pos.setXYZ(vi, p.x * shrink, vy, p.z * shrink);
+      } else {
+        pos.setXYZ(vi, p.x, p.y, p.z);
+      }
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+    weldLatheSeamNormals(geo, radialSegs, pts.length);
     return geo;
   };
 
   const buildKiwiOverlayLathe = (
     yMin: number,
     yMax: number,
-    radialOffset = 0.015,
+    radialOffset = 0.016,
     capBottom = false,
     capTop = false,
-  ): THREE.LatheGeometry => buildKiwiDeformedLathe(yMin, yMax, radialOffset, capBottom, capTop, 16);
+    taperKiwiPelvis = false,
+  ): THREE.LatheGeometry =>
+    buildKiwiDeformedLathe(yMin, yMax, radialOffset, capBottom, capTop, 24, taperKiwiPelvis);
 
   let bellyGeo: THREE.BufferGeometry;
   if (isKiwiChar) {
-    bellyGeo = buildKiwiDeformedLathe(-0.38, 0.422, 0, false, false, 28);
+    bellyGeo = buildKiwiDeformedLathe(-0.195, 0.422, 0, true, false, 28, true);
   } else {
     bellyGeo = new THREE.SphereGeometry(BASE_BELLY_R, 28, 22);
   }
@@ -405,8 +446,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   );
   bellyMesh.position.set(0, 0.02, 0.02);
   bellyMesh.castShadow = true;
-  // Keep Kiwi's dark BackSide outline shell tightly inside +0.015 clothing clearance so it never bleeds through
-  bellyMesh.add(makeOutlineShell(bellyGeo, isKiwiChar ? 1.016 : 1.042));
+  // Keep Kiwi's dark BackSide outline shell tightly inside clothing clearance so it never bleeds through
+  bellyMesh.add(makeOutlineShell(bellyGeo, isKiwiChar ? 1.012 : 1.042));
   torso.add(bellyMesh);
 
   let kiwiSkirtGroup: THREE.Group | null = null;
@@ -1497,16 +1538,16 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       frontOverlays.push({ mesh: clip, zOffset: 0.024, yOffset: -0.14 });
     }
   } else if (isKiwiChar) {
-    // ALL Kiwi skins use contoured +0.015 outer clothing shells + matching athletic undershorts under a 20% shorter mini-skirt
+    // ALL Kiwi skins use contoured +0.015 outer clothing shells + matching athletic undershorts tucked strictly inside the mini-skirt
     const kiwiShortsColor =
       skin.id === 'svyatik_astro'
-        ? 0x0f172a
+        ? skin.secondaryColor
         : new THREE.Color(skin.secondaryColor).multiplyScalar(0.62).getHex();
     const kiwiShortsMat = makeOverlayMat(
       new THREE.MeshStandardMaterial({ color: kiwiShortsColor, roughness: 0.62 }),
     );
     const baseBriefs = new THREE.Mesh(
-      buildKiwiOverlayLathe(-0.365, -0.05, 0.009, false, false),
+      buildKiwiOverlayLathe(-0.185, -0.05, 0.009, false, false, true),
       kiwiShortsMat,
     );
     bellyMesh.add(baseBriefs);
@@ -1880,20 +1921,20 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const defaultShoeMeshes: THREE.Mesh[] = [];
   const shoeCosmeticGroups: THREE.Group[] = [];
 
-  const kiwiLegShortsColor =
-    skin.id === 'svyatik_astro'
-      ? 0x0f172a
-      : new THREE.Color(skin.secondaryColor).multiplyScalar(0.62).getHex();
-
   const buildLeg = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.name = side === -1 ? 'leftLeg' : 'rightLeg';
-    pivot.position.set(side * (isKiwi ? 0.17 : 0.22), 0.56, 0);
+    const legYOff = isSkirtKiwi ? -0.07 : 0;
+    pivot.position.set(side * (isKiwi ? 0.17 : 0.22), isSkirtKiwi ? 0.63 : 0.56, 0);
 
-    // Rounded hip cap so leg swing reveals zero gaps (matches athletic undershorts under all Kiwi mini-skirts)
-    const hipCapMat = isSkirtKiwi ? makeMat(kiwiLegShortsColor, 0.62, 0.04) : secondaryMat;
-    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(isKiwi ? 0.136 : 0.15, 14, 10), hipCapMat);
-    hipCap.position.y = isSkirtKiwi ? 0.095 : -0.02;
+    // Rounded hip cap so leg swing reveals zero gaps (hidden on Kiwi since LatheGeometry leg includes smooth rounded hip dome)
+    const hipCapMat = isSkirtKiwi ? skinMat : secondaryMat;
+    const hipCap = new THREE.Mesh(
+      new THREE.SphereGeometry(isKiwi ? 0.114 : 0.15, 16, 12),
+      hipCapMat,
+    );
+    hipCap.position.y = isSkirtKiwi ? 0.21 : -0.02;
+    hipCap.visible = !isSkirtKiwi;
 
     if (isShorts) {
       const shortGeo = new THREE.CylinderGeometry(0.158, 0.165, 0.19, 12);
@@ -1906,35 +1947,46 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       shinMesh.castShadow = true;
       pivot.add(shortMesh, shinMesh);
     } else if (isSkirtKiwi) {
-      // Snug matching athletic shorts tucked seamlessly into pelvis briefs + slim bare thigh/knee + tall high-top sneakers
-      const underShort = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.132, 0.138, 0.17, 16),
-        hipCapMat,
-      );
-      underShort.position.y = 0.02;
-      const bareLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.16, 6, 12), skinMat);
-      bareLeg.position.y = -0.095;
+      // Natural anatomical LatheGeometry leg: wider rounded upper thigh (~0.135) tapering smoothly to slim knee & ankle (~0.088)
+      const legProfilePts = [
+        new THREE.Vector2(0.081, -0.27),
+        new THREE.Vector2(0.086, -0.235),
+        new THREE.Vector2(0.095, -0.155),
+        new THREE.Vector2(0.096, -0.09),
+        new THREE.Vector2(0.093, -0.015),
+        new THREE.Vector2(0.114, 0.08),
+        new THREE.Vector2(0.132, 0.155),
+        new THREE.Vector2(0.136, 0.2),
+        new THREE.Vector2(0.114, 0.235),
+        new THREE.Vector2(0.008, 0.252),
+      ];
+      const legSplinePts = new THREE.SplineCurve(legProfilePts).getPoints(24);
+      legSplinePts[0].set(0.081, -0.27);
+      legSplinePts[legSplinePts.length - 1].set(0.008, 0.252);
+      const legRadialSegs = 28;
+      const bareLegGeo = new THREE.LatheGeometry(legSplinePts, legRadialSegs, Math.PI, Math.PI * 2);
+      bareLegGeo.computeVertexNormals();
+      weldLatheSeamNormals(bareLegGeo, legRadialSegs, legSplinePts.length);
+
+      const bareLeg = new THREE.Mesh(bareLegGeo, skinMat);
       bareLeg.castShadow = true;
-      const shaftMat =
-        skin.id === 'svyatik_astro' ? makeMat(0x1e293b, 0.42, 0.08) : secondaryMat;
-      const sneakerShaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.122, 0.138, 0.21, 14),
-        shaftMat,
+
+      const sockMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+      const shortSock = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.102, 0.08, 16),
+        sockMat,
       );
-      sneakerShaft.position.y = -0.28;
-      sneakerShaft.castShadow = true;
-      const sneakerCollarTrim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.126, 0.02, 8, 16),
-        makeOverlayMat(accentMat.clone()),
+      shortSock.position.y = -0.215 + legYOff;
+      shortSock.castShadow = true;
+
+      const sockCuff = new THREE.Mesh(
+        new THREE.TorusGeometry(0.089, 0.011, 8, 16),
+        sockMat,
       );
-      sneakerCollarTrim.rotation.x = Math.PI / 2;
-      sneakerCollarTrim.position.y = -0.19;
-      const sneakerTongue = new THREE.Mesh(
-        new THREE.BoxGeometry(0.105, 0.135, 0.04),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
-      );
-      sneakerTongue.position.set(0, -0.255, 0.12);
-      pivot.add(hipCap, underShort, bareLeg, sneakerShaft, sneakerCollarTrim, sneakerTongue);
+      sockCuff.rotation.x = Math.PI / 2;
+      sockCuff.position.y = -0.175 + legYOff;
+
+      pivot.add(bareLeg, shortSock, sockCuff);
     } else {
       const leg = new THREE.Mesh(legGeo, secondaryMat);
       leg.position.y = -0.21;
@@ -1956,22 +2008,22 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       roughness: 0.35,
     });
     const bootUpper = new THREE.Mesh(shoeUpperGeo, shoeMat);
-    bootUpper.position.set(0, -0.375, 0.06);
+    bootUpper.position.set(0, -0.375 + legYOff, 0.06);
     bootUpper.scale.set(1.0, 0.85, 1.05);
     bootUpper.castShadow = true;
 
     // Stylish sneaker toe cap, ankle collar & sporty side stripe
     const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.128, 12, 10), shoeTrimMat);
-    toeCap.position.set(0, -0.39, 0.16);
+    toeCap.position.set(0, -0.39 + legYOff, 0.16);
     toeCap.scale.set(1.04, 0.66, 0.88);
     const anklePad = new THREE.Mesh(
       new THREE.TorusGeometry(0.145, 0.028, 8, 18),
       skin.id === 'svyatik_astro' ? makeOverlayMat(accentMat.clone()) : shoeTrimMat,
     );
     anklePad.rotation.x = Math.PI / 2;
-    anklePad.position.set(0, -0.31, 0.02);
+    anklePad.position.set(0, -0.31 + legYOff, 0.02);
     const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.322, 0.042, 0.16), shoeTrimMat);
-    sideStripe.position.set(0, -0.385, 0.05);
+    sideStripe.position.set(0, -0.385 + legYOff, 0.05);
 
     const bootSole = new THREE.Mesh(
       shoeSoleGeo,
@@ -1980,7 +2032,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         roughness: 0.4,
       }),
     );
-    bootSole.position.set(0, -0.458, 0.06);
+    bootSole.position.set(0, -0.458 + legYOff, 0.06);
     bootSole.scale.set(1.04, 0.48, 1.1);
     bootSole.castShadow = true;
 
@@ -1988,6 +2040,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
     const shoeCosmetic = new THREE.Group();
     shoeCosmetic.name = side === -1 ? 'cosmeticShoeLeft' : 'cosmeticShoeRight';
+    shoeCosmetic.position.y = legYOff;
     shoeCosmeticGroups.push(shoeCosmetic);
 
     pivot.add(hipCap, bootUpper, toeCap, anklePad, sideStripe, bootSole, shoeCosmetic);

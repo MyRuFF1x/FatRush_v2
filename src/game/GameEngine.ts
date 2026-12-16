@@ -303,7 +303,7 @@ export class GameEngine {
   private chatShakeTimer = 0;
 
   // Lobby / preview drag rotation & click raycasting
-  private lobbyYaw = 0.25;
+  private lobbyYaw = 0;
   private isDraggingPreview = false;
   private lastPointerX = 0;
   private pointerDownX = 0;
@@ -704,6 +704,7 @@ export class GameEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -875,6 +876,10 @@ export class GameEngine {
       if (this.state === 'playing' || this.state === 'online_playing') e.preventDefault();
     };
 
+    const onPointerCancel = () => {
+      this.isDraggingPreview = false;
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
@@ -882,6 +887,7 @@ export class GameEngine {
     this.renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     this.renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
     this.cleanupListeners = () => {
@@ -892,6 +898,7 @@ export class GameEngine {
       this.renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       this.renderer.domElement.removeEventListener('contextmenu', onContextMenu);
     };
   }
@@ -918,7 +925,11 @@ export class GameEngine {
     keybindings?: Keybindings;
   }) {
     this.lang = cfg.lang;
-    this.previewSpinMode = Boolean(cfg.previewSpinMode);
+    const nextPreviewSpin = Boolean(cfg.previewSpinMode);
+    if (nextPreviewSpin !== this.previewSpinMode) {
+      this.lobbyYaw = 0;
+    }
+    this.previewSpinMode = nextPreviewSpin;
     this.previewWalkMode = Boolean(cfg.previewWalkMode);
     if (cfg.victoryAnim) this.selectedVictoryAnim = cfg.victoryAnim;
     if (cfg.defeatAnim) this.selectedDefeatAnim = cfg.defeatAnim;
@@ -2134,6 +2145,7 @@ export class GameEngine {
       this.playerPetRig.root.position.set(this.petX, 0, this.petZ);
     }
     this.callbacks.onBossTagUpdate?.(null);
+    this.lobbyYaw = 0;
     this.setState('title');
     AudioEngine.setMusicTheme('lobby');
   }
@@ -2320,9 +2332,6 @@ export class GameEngine {
 
   private updateLobby(dt: number) {
     const isEmoting = Boolean(this.playerRig?.isPlayingEmote());
-    if (!this.isDraggingPreview && !isEmoting) {
-      this.lobbyYaw += dt * (this.previewSpinMode ? 0.48 : 0.42);
-    }
 
     const isWide = this.camera.aspect >= 1.15;
     // When Shop/Fighters modal is open on wide screens, shift camera right so character stands visibly on the left
@@ -6266,12 +6275,6 @@ export class GameEngine {
   }
 
   private updateOnlineLobby(dt: number) {
-    const selfEntry = this.onlineSelfId ? this.onlinePlayers.get(this.onlineSelfId) : undefined;
-    const selfEmoting = Boolean(selfEntry?.rig.isPlayingEmote());
-
-    if (!this.isDraggingPreview && !selfEmoting) {
-      this.onlineLobbyYaw += dt * 0.45;
-    }
 
     const playerCount = Math.max(1, this.onlinePlayers.size);
     const portraitBoost =
