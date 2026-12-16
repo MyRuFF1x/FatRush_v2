@@ -229,6 +229,18 @@ export interface TranslationDict {
     petBuffTexts: Record<PetId, string>;
     insufficientCoinsAlertTitle: string;
     insufficientCoinsMissingLabel: string;
+    legendaryMechanicsTab: string;
+    legendaryCatalogSubtitle: string;
+    legendaryFilterAll: string;
+    mechanicsActiveTitle: string;
+    mechanicsPassiveTitle: string;
+    mechanicsCooldownPrefix: string;
+    mechanicsDurationPrefix: string;
+    mechanicsSecUnit: string;
+    mechanicsDropChancesTitle: string;
+    mechanicsNotInCase: string;
+    mechanicsBuyNowBtn: string;
+    legendaryMechanicsDetails: Record<SkinAbilityId, { active: string; passive: string }>;
   };
   settingsLabels: {
     title: string;
@@ -928,23 +940,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: 'Гнев Бога',
-        desc: 'Столб света и молния! Даёт +15 кг, снимает яд и замедления, разбрасывает по всей арене 6 Золотых Бургеров и Пицц (×1.8 вес, ×1.5 монеты) и даёт золотой щит неуязвимости на 5с! (КД 90с)',
+        desc: 'Столб света и молния! Даёт +15 кг, снимает яд и замедления, призывает сверху 4 Золотых Бургера (×1.8 вес, ×1.5 монеты) и золотую ауру на 5с: щит + превращение овощей и фруктов в бургеры! (КД 90с)',
       },
       bob_darklord_magnet: {
         name: 'Тёмный магнит',
-        desc: 'На 6 сек окутывает тёмно-красной аурой и притягивает всю вредную еду со всей платформы! (КД 30с)',
+        desc: 'На 15 сек окутывает тёмно-красной аурой и притягивает весь фастфуд со всей платформы! (КД 30с)',
       },
       miro_titan_armor: {
         name: 'Титановая броня',
-        desc: 'На 6 сек снижает урон от овощей на 70% и защищает цепочку комбо-яда от сброса! (КД 30с)',
+        desc: 'На 10 сек снижает урон от овощей на 70% и защищает цепочку комбо-яда от сброса! (КД 30с)',
       },
       miro_golem_dome: {
         name: 'Золотой купол',
-        desc: 'На 3.5 сек создаёт сияющий золотой купол, который отталкивает все овощи и фрукты! (КД 45с)',
+        desc: 'На 7 сек создаёт сияющий золотой купол, который отталкивает все овощи и фрукты! (КД 45с)',
       },
       oliver_samurai_ghost: {
         name: 'Дух самурая',
-        desc: 'На 5 сек становится призрачным: овощи и фрукты пролетают сквозь (шанс попадания всего 8%)! (КД 40с)',
+        desc: 'На 15 сек становится призрачным: овощи и фрукты пролетают сквозь (шанс попадания всего 8%)! (КД 40с)',
       },
       oliver_dragon_gold: {
         name: 'Кибер-золото',
@@ -952,19 +964,19 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       kiro_emperor_feast: {
         name: 'Императорский пир',
-        desc: 'Приносит по +10 кг каждую секунду в течение 5 сек (+50 кг к массе)! (КД 35с)',
+        desc: 'Приносит по +10 кг/сек в течение 5 сек (+50 кг) и включает Барьер Императора, отражающий все овощи и фрукты без урона! (КД 35с)',
       },
       kiro_demon_bats: {
         name: 'Стая нетопырей',
-        desc: 'Выпускает 5 летучих мышей из-за спины: они приносят еду прямо к тебе в течение 7 сек! (КД 45с)',
+        desc: 'На 10 сек призывает 5 летучих мышей (сбор еды + двойной прыжок в воздухе для полёта на мышах) и даёт бонус веса: 95% ×2, 5% ×5! (КД 45с)',
       },
       kiwi_alien_slime: {
-        name: 'Инопланетная слизь',
-        desc: 'Увеличивает руки и разливает зелёную слизь: еда даёт бонус массы (75% ×1.1, 20% ×1.5, 5% ×2.0 кг)! (КД 40с)',
+        name: 'Инопланетный магнит',
+        desc: 'Пассивный/активный инопланетный магнит фастфуда + множители веса: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 джекпот! (КД 40с)',
       },
       kiwi_sun_beams: {
-        name: 'Солнечные лучи',
-        desc: 'На 10 сек выпускает вокруг себя лучи солнца, сжигающие все летящие овощи и фрукты! (КД 60с)',
+        name: 'Солнечные кольца',
+        desc: 'На 10 сек зажигает солнечные кольца: овощи и фрукты в радиусе с шансом 50% инвертируют урон в +кг массы! (КД 60с)',
       },
     },
     modes: {
@@ -1231,6 +1243,59 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       insufficientCoinsAlertTitle: 'НЕДОСТАТОЧНО МОНЕТ!',
       insufficientCoinsMissingLabel: 'Не хватает ещё',
+      legendaryMechanicsTab: '👑 Легендарные механики',
+      legendaryCatalogSubtitle: 'Полный каталог элитных скинов с уникальными способностями, таймингами и точными шансами из сундуков',
+      legendaryFilterAll: 'Все',
+      mechanicsActiveTitle: 'АКТИВНАЯ СПОСОБНОСТЬ [F]',
+      mechanicsPassiveTitle: 'ПАССИВНАЯ / ДОП. МЕХАНИКА',
+      mechanicsCooldownPrefix: 'КД',
+      mechanicsDurationPrefix: 'Длительность',
+      mechanicsSecUnit: 'сек',
+      mechanicsDropChancesTitle: 'ШАНСЫ ИЗ СУНДУКОВ',
+      mechanicsNotInCase: 'Не падает',
+      mechanicsBuyNowBtn: 'КУПИТЬ',
+      legendaryMechanicsDetails: {
+        bob_god_flash: {
+          active: 'За 5 сек действия призывает 4 Золотых Бургера, падающих сверху прямо на Боба (×1.8 к весу, ×1.5 к монетам), +15 кг мгновенно и снимает все дебаффы.',
+          passive: 'Золотая божественная аура (4.2 м) делает Боба неуязвимым и на лету превращает подлетающие овощи и фрукты в обычные Бургеры!',
+        },
+        bob_darklord_magnet: {
+          active: 'Включает мощный тёмно-красный магнит на 15 сек (КД 30 сек), притягивающий весь фастфуд со всей платформы.',
+          passive: 'Складывается с пассивным грави-магнитом Боба (4.2 м) для безостановочного фарма массы.',
+        },
+        miro_titan_armor: {
+          active: 'Активирует титановую броню на 10 сек (КД 30 сек): снижает урон от овощей на 70% и защищает серию комбо-яда от сброса.',
+          passive: 'В связке с пассивкой «Незламный танк» (-35% отбрасывания) позволяет стоять под любыми волнами босса.',
+        },
+        miro_golem_dome: {
+          active: 'Создаёт непробиваемый Золотой купол на 7 сек (КД 45 сек), который физически отталкивает все овощи и фрукты без урона.',
+          passive: 'Усиленная защита центра арены в сочетании с -35% к отбрасыванию от ветра и боссов.',
+        },
+        oliver_samurai_ghost: {
+          active: 'Включает призрачную фазу самурая на 15 сек (КД 40 сек): овощи и фрукты проходят насквозь с шансом попадания всего 8%.',
+          passive: 'Пассивный «Акробат» (+15% прыжок, +10% скорость) делает призрачные уклонения максимально смертоносными.',
+        },
+        oliver_dragon_gold: {
+          active: 'Кибер-импульс по всей арене (1.5 сек, КД 35 сек): каждый обычный фастфуд с шансом 35% превращается в Золотой Бургер!',
+          passive: 'Высокая скорость и прыжок Оливера позволяют первым забирать золотую еду после импульса.',
+        },
+        kiro_emperor_feast: {
+          active: 'За 5 сек (КД 35 сек) начисляет по +10 кг каждую секунду (+50 кг к массе) и поднимает золотой Барьер Императора.',
+          passive: 'Барьер Императора полностью отражает все овощи и фрукты (0 урона), а «Ценитель» усиливает редкие дропы на +15%.',
+        },
+        kiro_demon_bats: {
+          active: 'На 10 сек (КД 45 сек) выпускает 5 3D-летучих мышей, которые кружат по арене и приносят фастфуд прямо в руки Киро.',
+          passive: '2-я механика: двойной прыжок (Пробел в воздухе) запускает полёт на паре мышей, пока остальные собирают еду! Множитель веса: 95% → ×2, 5% → ×5.',
+        },
+        kiwi_alien_slime: {
+          active: 'Увеличивает руки на 6 сек (КД 40 сек) и усиливает радиус инопланетного магнита до 14.5 м по всей арене.',
+          passive: 'Пассивный инопланетный магнит (5.2 м) притягивает фастфуд, а при сборе работает таблица веса: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 (неоновый джекпот!).',
+        },
+        kiwi_sun_beams: {
+          active: 'Окружает Киви сияющими солнечными кольцами на 10 сек (КД 60 сек).',
+          passive: 'Овощи и фрукты, попавшие в солнечные кольца, с шансом 50% инвертируют свой урон и дают +кг к массе вместо отнятия (остальные 50% — как обычно).',
+        },
+      },
     },
     settingsLabels: {
       title: 'НАСТРОЙКИ',
@@ -2285,23 +2350,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: "God's Wrath",
-        desc: 'Light pillar & lightning! Grants +15 kg, cleanses poison & slows, scatters 6 Golden Burgers & Pizzas across the arena (×1.8 weight, ×1.5 coins) and a golden invulnerability shield for 5s! (CD 90s)',
+        desc: 'Light pillar & lightning! Grants +15 kg, cleanses poison & slows, drops 4 Golden Burgers from above (×1.8 weight, ×1.5 coins) and emits a 5s golden aura turning veggies & fruits into Burgers! (CD 90s)',
       },
       bob_darklord_magnet: {
         name: 'Dark Magnet',
-        desc: 'Emits a dark-red aura for 6s and pulls all junk food across the entire platform! (CD 30s)',
+        desc: 'Emits a dark-red aura for 15s and pulls all junk food across the entire platform! (CD 30s)',
       },
       miro_titan_armor: {
         name: 'Titanium Armor',
-        desc: 'Equips titanium plating for 6s: -70% veggie damage and prevents poison combo reset! (CD 30s)',
+        desc: 'Equips titanium plating for 10s: -70% veggie damage and prevents poison combo reset! (CD 30s)',
       },
       miro_golem_dome: {
         name: 'Golden Dome',
-        desc: 'Projects a glowing golden dome for 3.5s that deflects all veggies and fruits away! (CD 45s)',
+        desc: 'Projects a glowing golden dome for 7s that deflects all veggies and fruits away! (CD 45s)',
       },
       oliver_samurai_ghost: {
         name: 'Phantom Samurai',
-        desc: 'Phases into a spirit for 5s — veggies and fruits pass harmlessly through (only 8% hit chance)! (CD 40s)',
+        desc: 'Phases into a spirit for 15s — veggies and fruits pass harmlessly through (only 8% hit chance)! (CD 40s)',
       },
       oliver_dragon_gold: {
         name: 'Cyber-Gold Pulse',
@@ -2309,19 +2374,19 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       kiro_emperor_feast: {
         name: 'Imperial Feast',
-        desc: 'Grants +10 kg every 1s for 5s (+50 kg total weight gain)! (CD 35s)',
+        desc: 'Grants +10 kg/sec for 5s (+50 kg) AND activates a royal Emperor Barrier deflecting all veggies and fruits with zero damage! (CD 35s)',
       },
       kiro_demon_bats: {
         name: 'Demon Swarm',
-        desc: 'Summons 5 animated bats that fetch arena snacks back to Kiro for 7s! (CD 45s)',
+        desc: 'Summons 5 bats for 10s (fetching food + Space mid-air for bat flight!) with bonus mass odds: 95% ×2, 5% ×5! (CD 45s)',
       },
       kiwi_alien_slime: {
-        name: 'Alien Slime',
-        desc: 'Grows giant hands & green slime puddle: picked snacks roll bonus mass (75% ×1.1, 20% ×1.5, 5% ×2.0)! (CD 40s)',
+        name: 'Alien Magnet',
+        desc: 'Passive & active alien fast-food magnet + bonus mass table: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 jackpot! (CD 40s)',
       },
       kiwi_sun_beams: {
-        name: 'Solar Beams',
-        desc: 'Radiates blazing sunbeams for 10s that incinerate all nearby veggies and fruits! (CD 60s)',
+        name: 'Solar Rings',
+        desc: 'Radiates solar rings for 10s: veggies and fruits entering the radius have a 50% chance to invert damage into +kg mass! (CD 60s)',
       },
     },
     modes: {
@@ -2588,6 +2653,59 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       insufficientCoinsAlertTitle: 'NOT ENOUGH COINS!',
       insufficientCoinsMissingLabel: 'Need',
+      legendaryMechanicsTab: '👑 Legendary Mechanics',
+      legendaryCatalogSubtitle: 'Full showcase of elite skins with ability breakdowns, timings, and exact chest drop odds',
+      legendaryFilterAll: 'All',
+      mechanicsActiveTitle: 'ACTIVE ABILITY [F]',
+      mechanicsPassiveTitle: 'PASSIVE / EXTRA MECHANIC',
+      mechanicsCooldownPrefix: 'CD',
+      mechanicsDurationPrefix: 'Duration',
+      mechanicsSecUnit: 's',
+      mechanicsDropChancesTitle: 'CHEST DROP ODDS',
+      mechanicsNotInCase: 'Not in chest',
+      mechanicsBuyNowBtn: 'BUY SKIN',
+      legendaryMechanicsDetails: {
+        bob_god_flash: {
+          active: 'Drops 4 Golden Burgers from above onto Bob (×1.8 weight, ×1.5 coins), grants +15 kg, and cleanses all debuffs for 5s.',
+          passive: 'Golden divine aura (4.2m) grants full invulnerability and transmutes approaching veggies & fruits mid-air into regular Burgers!',
+        },
+        bob_darklord_magnet: {
+          active: 'Unleashes a dark-red arena-wide magnet for 15s (CD 30s), pulling all fast food straight to Bob.',
+          passive: 'Stacks seamlessly with Bob’s 4.2m passive Gravity Magnet for nonstop mass gain.',
+        },
+        miro_titan_armor: {
+          active: 'Activates Titanium Armor for 10s (CD 30s): reduces veggie & fruit damage by 70% and protects poison combos from resetting.',
+          passive: 'Combines with Indestructible Tank (-35% knockback) to hold ground through heavy boss shockwaves.',
+        },
+        miro_golem_dome: {
+          active: 'Projects a glowing Golden Dome for 7s (CD 45s) that physically deflects all veggies and fruits with zero damage.',
+          passive: 'Reinforces center-arena control alongside Miro’s -35% wind and shockwave knockback resistance.',
+        },
+        oliver_samurai_ghost: {
+          active: 'Enters Phantom Samurai form for 15s (CD 40s): veggies and fruits phase straight through (only 8% hit chance).',
+          passive: 'Pairs with Acrobat (+15% jump height, +10% run speed) for effortless high-speed dodging.',
+        },
+        oliver_dragon_gold: {
+          active: 'Fires a Cyber-Gold Pulse across the arena (1.5s, CD 35s): every regular snack has a 35% chance to turn into a Golden Burger!',
+          passive: 'Oliver’s high agility lets you snatch newly minted Golden Burgers before rivals react.',
+        },
+        kiro_emperor_feast: {
+          active: 'Grants +10 kg every second for 5s (+50 kg total, CD 35s) while raising a glowing golden Emperor Barrier.',
+          passive: 'The Emperor Barrier deflects 100% of incoming veggies & fruits for 0 damage, paired with Connoisseur (+15% rare/gold food).',
+        },
+        kiro_demon_bats: {
+          active: 'Summons 5 animated 3D bats for 10s (CD 45s) that swoop around the arena bringing snacks directly to Kiro.',
+          passive: '2nd Mechanic: Press Space mid-air to glide/fly on demon bats while others keep looting! Weight roll: 95% → ×2, 5% → ×5.',
+        },
+        kiwi_alien_slime: {
+          active: 'Engages giant alien arms for 6s (CD 40s), expanding the alien fast-food magnet radius to 14.5m across the arena.',
+          passive: 'Passive alien magnet (5.2m) always pulls nearby snacks; bonus weight odds: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 neon jackpot!',
+        },
+        kiwi_sun_beams: {
+          active: 'Ignites blazing Solar Rings around Kiwi for 10s (CD 60s).',
+          passive: 'Veggies & fruits entering the solar rings have a 50% chance to invert damage into +kg bonus weight (other 50% behave normally).',
+        },
+      },
     },
     settingsLabels: {
       title: 'SETTINGS',
@@ -3642,23 +3760,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: 'Ira Divina',
-        desc: '¡Pilar de luz y rayo! Otorga +15 kg, limpia veneno y lentitud, lanza 6 Burgers Doradas y Pizzas por toda la arena (×1.8 peso, ×1.5 monedas) y escudo dorado de invulnerabilidad por 5s! (CD 90s)',
+        desc: '¡Pilar de luz y rayo! Da +15 kg, limpia veneno, lanza 4 Burgers Doradas desde arriba (×1.8 peso, ×1.5 monedas) y aura dorada 5s que transforma verduras en burgers! (CD 90s)',
       },
       bob_darklord_magnet: {
         name: 'Imán Oscuro',
-        desc: 'Aura rojo oscuro por 6s que atrae toda la comida chatarra de toda la plataforma! (CD 30s)',
+        desc: 'Aura rojo oscuro por 15s que atrae toda la comida rápida de toda la plataforma! (CD 30s)',
       },
       miro_titan_armor: {
         name: 'Armadura Titán',
-        desc: 'Blindaje por 6s: -70% daño vegetal y protege la racha de veneno contra reinicios! (CD 30s)',
+        desc: 'Blindaje por 10s: -70% daño vegetal y protege la racha de veneno contra reinicios! (CD 30s)',
       },
       miro_golem_dome: {
         name: 'Cúpula Dorada',
-        desc: 'Proyecta una cúpula dorada por 3.5s que repele todas las verduras y frutas! (CD 45s)',
+        desc: 'Proyecta una cúpula dorada por 7s que repele todas las verduras y frutas! (CD 45s)',
       },
       oliver_samurai_ghost: {
         name: 'Samurái Espectral',
-        desc: 'Fase fantasmal por 5s — las verduras atraviesan sin dañar (solo 8% de impacto)! (CD 40s)',
+        desc: 'Fase fantasmal por 15s — las verduras atraviesan sin dañar (solo 8% de impacto)! (CD 40s)',
       },
       oliver_dragon_gold: {
         name: 'Pulso Ciber-Oro',
@@ -3666,19 +3784,19 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       kiro_emperor_feast: {
         name: 'Banquete Imperial',
-        desc: 'Otorga +10 kg cada segundo durante 5s (+50 kg en total)! (CD 35s)',
+        desc: 'Da +10 kg/s por 5s (+50 kg) y activa la Barrera del Emperador que repele todas las verduras y frutas sin daño! (CD 35s)',
       },
       kiro_demon_bats: {
         name: 'Enjambre Demoníaco',
-        desc: 'Invoca 5 murciélagos animados que recogen comida de la arena para ti durante 7s! (CD 45s)',
+        desc: 'Invoca 5 murciélagos por 10s (traen comida + doble salto en aire para volar!) y peso extra: 95% ×2, 5% ×5! (CD 45s)',
       },
       kiwi_alien_slime: {
-        name: 'Slime Alienígena',
-        desc: 'Manos gigantes y charco verde: la comida da peso extra (75% ×1.1, 20% ×1.5, 5% ×2.0)! (CD 40s)',
+        name: 'Imán Alienígena',
+        desc: 'Imán alien pasivo/activo para comida + multiplicadores de peso: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 jackpot! (CD 40s)',
       },
       kiwi_sun_beams: {
-        name: 'Rayos Solares',
-        desc: 'Irradia rayos solares por 10s que incineran todas las verduras y frutas cercanas! (CD 60s)',
+        name: 'Anillos Solares',
+        desc: 'Irradia anillos solares por 10s: verduras y frutas en el radio tienen 50% de invertir daño en +kg de peso! (CD 60s)',
       },
     },
     modes: {
@@ -3945,6 +4063,59 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       },
       insufficientCoinsAlertTitle: '¡NO TIENES SUFICIENTES MONEDAS!',
       insufficientCoinsMissingLabel: 'Faltan',
+      legendaryMechanicsTab: '👑 Mecánicas Legendarias',
+      legendaryCatalogSubtitle: 'Catálogo completo de aspectos élite con habilidades, tiempos y probabilidades exactas de cofres',
+      legendaryFilterAll: 'Todos',
+      mechanicsActiveTitle: 'HABILIDAD ACTIVA [F]',
+      mechanicsPassiveTitle: 'PASIVA / MECÁNICA EXTRA',
+      mechanicsCooldownPrefix: 'CD',
+      mechanicsDurationPrefix: 'Duración',
+      mechanicsSecUnit: 's',
+      mechanicsDropChancesTitle: 'PROBABILIDAD EN COFRES',
+      mechanicsNotInCase: 'No sale',
+      mechanicsBuyNowBtn: 'COMPRAR',
+      legendaryMechanicsDetails: {
+        bob_god_flash: {
+          active: 'Lanza 4 Burgers Doradas desde arriba sobre Bob (×1.8 peso, ×1.5 monedas), da +15 kg al instante y limpia todos los debuffs durante 5s.',
+          passive: 'Aura divina dorada (4.2 m) que da invulnerabilidad y transforma en el aire las verduras y frutas cercanas en Burgers normales.',
+        },
+        bob_darklord_magnet: {
+          active: 'Activa un imán rojo oscuro por toda la arena durante 15s (CD 30s) que atrae toda la comida rápida.',
+          passive: 'Se acumula con el Gravi-Imán pasivo de Bob (4.2 m) para farmear masa sin parar.',
+        },
+        miro_titan_armor: {
+          active: 'Equipa armadura de titanio por 10s (CD 30s): reduce -70% el daño vegetal y protege la racha de veneno.',
+          passive: 'Junto al Tanque Inquebrantable (-35% empuje) resiste las ondas más duras de los jefes.',
+        },
+        miro_golem_dome: {
+          active: 'Crea una Cúpula Dorada por 7s (CD 45s) que repele todas las verduras y frutas sin recibir daño.',
+          passive: 'Refuerza el control del centro junto con -35% de retroceso contra viento y jefes.',
+        },
+        oliver_samurai_ghost: {
+          active: 'Fase fantasmal de samurái por 15s (CD 40s): verduras y frutas atraviesan (solo 8% de golpe).',
+          passive: 'Con Acróbata (+15% salto, +10% velocidad) permite esquivar a máxima velocidad.',
+        },
+        oliver_dragon_gold: {
+          active: 'Lanza un pulso Ciber-Oro por la arena (1.5s, CD 35s): cada comida normal tiene 35% de convertirse en Burger Dorada.',
+          passive: 'La gran agilidad de Oliver te permite atrapar antes que nadie las Burgers Doradas creadas.',
+        },
+        kiro_emperor_feast: {
+          active: 'Da +10 kg/s durante 5s (+50 kg totales, CD 35s) y levanta la Barrera Real del Emperador.',
+          passive: 'La Barrera del Emperador repele 100% de las verduras y frutas (0 daño), combinada con Sibarita (+15% en comida dorada y rara).',
+        },
+        kiro_demon_bats: {
+          active: 'Invoca 5 murciélagos 3D por 10s (CD 45s) que recorren la arena trayendo comida rápida a Kiro.',
+          passive: '2.ª Mecánica: ¡pulsa Espacio en el aire para volar sobre murciélagos mientras los demás recogen comida! Multiplicador: 95% ×2, 5% ×5.',
+        },
+        kiwi_alien_slime: {
+          active: 'Activa brazos alienígenas por 6s (CD 40s) ampliando el imán alien a 14.5 m por toda la arena.',
+          passive: 'Imán alien pasivo (5.2 m) atrae comida rápida y aplica tabla de peso extra: 70% ×1.5, 25% ×2, 4.9% ×5, 0.1% ×10 jackpot neón!',
+        },
+        kiwi_sun_beams: {
+          active: 'Enciende brillantes Anillos Solares alrededor de Kiwi durante 10s (CD 60s).',
+          passive: 'Las verduras y frutas que entran al radio tienen 50% de invertir su daño en +kg de peso extra (el otro 50% actúa normal).',
+        },
+      },
     },
     settingsLabels: {
       title: 'AJUSTES',

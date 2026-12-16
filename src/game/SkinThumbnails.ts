@@ -76,7 +76,7 @@ export function ensureThumbnailsGenerated(): void {
     for (let i = 0; i < SKINS.length; i++) {
       const skin = SKINS[i];
       const rig = buildPlayerRig(skin);
-      rig.applyWeight(76);
+      rig.applyWeight(skin.characterId === 'svyatik' ? 48 : 76);
       rig.shadowDisc.visible = false;
       rig.root.rotation.y = i % 2 === 0 ? -0.22 : 0.2;
       if (skin.rarity === 'legendary') {

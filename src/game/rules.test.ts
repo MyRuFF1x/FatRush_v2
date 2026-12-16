@@ -51,6 +51,7 @@ import {
   openLootCaseInSave,
   resolveVoteOutcome,
   rollAlienSlimeMultiplier,
+  rollDemonBatsMultiplier,
   spinWheelInSave,
   toggleEquipCosmeticInSave,
 } from './rules';
@@ -743,9 +744,45 @@ test('10 legendary skins map to KeyF abilities, alien slime rolls exact odds, an
   }
   assert.equal(getSkinAbilityDef('yura_fat'), null);
 
-  assert.equal(rollAlienSlimeMultiplier(() => 0.2), 1.1);
-  assert.equal(rollAlienSlimeMultiplier(() => 0.8), 1.5);
-  assert.equal(rollAlienSlimeMultiplier(() => 0.97), 2.0);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.2), 1.5);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.699), 1.5);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.7), 2);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.949), 2);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.95), 5);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.9989), 5);
+  assert.equal(rollAlienSlimeMultiplier(() => 0.999), 10);
+
+  assert.equal(rollDemonBatsMultiplier(() => 0.5), 2);
+  assert.equal(rollDemonBatsMultiplier(() => 0.949), 2);
+  assert.equal(rollDemonBatsMultiplier(() => 0.95), 5);
+
+  assert.equal(SKIN_ABILITIES.bob_god_flash.durationSec, 5);
+  assert.equal(SKIN_ABILITIES.bob_god_flash.cooldownSec, 90);
+  assert.equal(SKIN_ABILITIES.bob_darklord_magnet.durationSec, 15);
+  assert.equal(SKIN_ABILITIES.bob_darklord_magnet.cooldownSec, 30);
+  assert.equal(SKIN_ABILITIES.miro_titan_armor.durationSec, 10);
+  assert.equal(SKIN_ABILITIES.miro_titan_armor.cooldownSec, 30);
+  assert.equal(SKIN_ABILITIES.miro_golem_dome.durationSec, 7);
+  assert.equal(SKIN_ABILITIES.miro_golem_dome.cooldownSec, 45);
+  assert.equal(SKIN_ABILITIES.oliver_samurai_ghost.durationSec, 15);
+  assert.equal(SKIN_ABILITIES.oliver_samurai_ghost.cooldownSec, 40);
+  assert.equal(SKIN_ABILITIES.oliver_dragon_gold.durationSec, 1.5);
+  assert.equal(SKIN_ABILITIES.oliver_dragon_gold.cooldownSec, 35);
+  assert.equal(SKIN_ABILITIES.kiro_emperor_feast.durationSec, 5);
+  assert.equal(SKIN_ABILITIES.kiro_emperor_feast.cooldownSec, 35);
+  assert.equal(SKIN_ABILITIES.kiro_demon_bats.durationSec, 10);
+  assert.equal(SKIN_ABILITIES.kiro_demon_bats.cooldownSec, 45);
+  assert.equal(SKIN_ABILITIES.kiwi_alien_slime.durationSec, 6);
+  assert.equal(SKIN_ABILITIES.kiwi_alien_slime.cooldownSec, 40);
+  assert.equal(SKIN_ABILITIES.kiwi_sun_beams.durationSec, 10);
+  assert.equal(SKIN_ABILITIES.kiwi_sun_beams.cooldownSec, 60);
+
+  const burgerBoxOdds = getLootCaseOdds('burger_box');
+  assert.equal(burgerBoxOdds.entries.some((e) => e.itemId === 'yura_god'), false);
+  const neonOdds = getLootCaseOdds('neon_case');
+  assert.equal(neonOdds.entries.find((e) => e.itemId === 'yura_god')?.chance, 0.0022);
+  const goldSafeOdds = getLootCaseOdds('gold_safe');
+  assert.equal(goldSafeOdds.entries.find((e) => e.itemId === 'yura_god')?.chance, 0.015);
 
   const oldSave = mergeSaveData({
     coins: 55000,

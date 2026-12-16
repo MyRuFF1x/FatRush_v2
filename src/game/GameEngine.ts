@@ -74,6 +74,7 @@ import {
   getPetGameplayBuffs,
   getSkinAbilityDef,
   rollAlienSlimeMultiplier,
+  rollDemonBatsMultiplier,
 } from './rules';
 import type {
   ActiveBoosters,
@@ -195,6 +196,7 @@ interface VeggieProjectile {
   isBossShot: boolean;
   isDeflected?: boolean;
   ghostPassed?: boolean;
+  sunChecked?: boolean;
 }
 
 export interface EngineCallbacks {
@@ -519,6 +521,7 @@ export class GameEngine {
     carryingDef: JunkFoodDef | null;
     carryMesh: THREE.Group | null;
   }> = [];
+  private demonBatFlightActive = false;
   private alienSlimeMesh: THREE.Group | null = null;
   private cyberPulseRings: Array<{ mesh: THREE.Mesh; age: number; maxAge: number; maxRadius: number }> = [];
   private godPillarFxList: Array<{ mesh: THREE.Group; age: number; maxAge: number }> = [];
@@ -817,8 +820,9 @@ export class GameEngine {
     const onKeyUp = (e: KeyboardEvent) => {
       this.keysHeld.delete(e.code);
       if (
-        e.code === this.keybindings.jump &&
+        (e.code === this.keybindings.jump || e.code === 'KeyK') &&
         this.vy > 0 &&
+        !this.demonBatFlightActive &&
         (this.state === 'playing' || this.state === 'online_playing')
       ) {
         this.vy *= 0.48;
@@ -1198,6 +1202,7 @@ export class GameEngine {
     this.clearActiveSkinAbilityVisuals();
     this.skinAbilityActiveId = null;
     this.skinAbilityActiveTimer = 0;
+    this.demonBatFlightActive = false;
     this.noVeggieSpawnTimer = 0;
     this.emperorFeastTickTimer = 0;
     this.emperorFeastTicksLeft = 0;
@@ -1224,6 +1229,7 @@ export class GameEngine {
     this.skinAbilityMaxCooldown = ability.cooldownSec;
     this.skinAbilityActiveTimer = ability.durationSec;
     this.skinAbilityMaxDuration = ability.durationSec;
+    this.demonBatFlightActive = false;
     this.noVeggieSpawnTimer = 0;
     this.emperorFeastTicksLeft = 0;
     this.emperorFeastTickTimer = 0;
@@ -1257,39 +1263,30 @@ export class GameEngine {
         this.vy = Math.max(this.vy, 11.5);
         this.grounded = false;
 
-        // 3. Balanced Rain of 6 Golden Burgers (2) & Golden Pizzas (4) (x1.8 weight, x1.5 coins) across entire arena
+        // 3. Spawn strictly 4 Golden Burgers falling from above onto/around Bob God
         const goldBurgerDef = JUNK_FOODS.find((f) => f.id === 'golden_burger') ?? JUNK_FOODS[0];
-        const pizzaDef = JUNK_FOODS.find((f) => f.id === 'pizza') ?? JUNK_FOODS[1] ?? JUNK_FOODS[0];
-        const godDropCount = 6;
+        const godDropCount = 4;
+        const maxPlatformRad = Math.max(1.8, this.currentPlatformRadius - 1.1);
         for (let i = 0; i < godDropCount; i++) {
-          const isBurger = i === 0 || i === 3;
-          const baseDef = isBurger ? goldBurgerDef : pizzaDef;
-          const angle = Math.random() * Math.PI * 2;
-          const maxDropRad = Math.max(2.0, this.currentPlatformRadius - 1.2);
-          const rad = Math.sqrt(Math.random()) * maxDropRad;
-          const gx = this.platformOffsetX + Math.cos(angle) * rad;
-          const gz = this.platformOffsetZ + Math.sin(angle) * rad;
-          const fallY = 7.5 + (i % 3) * 1.8 + Math.random() * 1.8;
-          const group = new THREE.Group();
-          const foodMesh = buildJunkFoodMesh(baseDef.id);
-          if (!isBurger) {
-            foodMesh.traverse((child) => {
-              const m = child as THREE.Mesh;
-              if (m.material && !Array.isArray(m.material)) {
-                const mat = (m.material as THREE.MeshStandardMaterial).clone();
-                if (mat.color) mat.color.lerp(new THREE.Color(0xfacc15), 0.45);
-                if (mat.emissive) mat.emissive.setHex(0xd97706);
-                mat.emissiveIntensity = 0.42;
-                m.material = mat;
-              }
-            });
+          const angle = (i / godDropCount) * Math.PI * 2 + Math.random() * 0.65;
+          const localRad = 0.8 + Math.random() * 2.8;
+          let gx = this.px + Math.cos(angle) * localRad;
+          let gz = this.pz + Math.sin(angle) * localRad;
+          const distFromCenter = Math.hypot(gx - this.platformOffsetX, gz - this.platformOffsetZ);
+          if (distFromCenter > maxPlatformRad) {
+            const clampScale = maxPlatformRad / distFromCenter;
+            gx = this.platformOffsetX + (gx - this.platformOffsetX) * clampScale;
+            gz = this.platformOffsetZ + (gz - this.platformOffsetZ) * clampScale;
           }
+          const fallY = 6.8 + i * 1.15 + Math.random() * 1.2;
+          const group = new THREE.Group();
+          const foodMesh = buildJunkFoodMesh(goldBurgerDef.id);
           const auraRing = new THREE.Mesh(
             new THREE.RingGeometry(0.45, 0.65, 20),
             new THREE.MeshBasicMaterial({
               color: 0xfef08a,
               transparent: true,
-              opacity: 0.72,
+              opacity: 0.78,
               side: THREE.DoubleSide,
               depthWrite: false,
             }),
@@ -1300,13 +1297,13 @@ export class GameEngine {
           this.scene.add(group);
           this.junkItems.push({
             group,
-            def: baseDef,
+            def: goldBurgerDef,
             x: gx,
             z: gz,
             age: 0,
             collected: false,
             fallY,
-            fallSpeed: 7.5 + Math.random() * 3.0,
+            fallSpeed: 7.5 + Math.random() * 2.5,
             weightMult: 1.8,
             coinMult: 1.5,
             isBobGodDrop: true,
@@ -1532,7 +1529,41 @@ export class GameEngine {
           if (wingL) wingL.rotation.z = flapAngle;
           if (wingR) wingR.rotation.z = -flapAngle;
 
-          if (bat.carryingDef) {
+          if (this.demonBatFlightActive && bat.slotIndex < 2) {
+            bat.targetItem = null;
+            if (bat.carryingDef) {
+              const carried = bat.carryingDef;
+              bat.carryingDef = null;
+              if (bat.carryMesh) {
+                bat.mesh.remove(bat.carryMesh);
+                this.disposeObject3D(bat.carryMesh);
+                bat.carryMesh = null;
+              }
+              this.collectJunk({
+                group: new THREE.Group(),
+                def: carried,
+                x: this.px,
+                z: this.pz,
+                age: 0,
+                collected: true,
+              });
+            }
+            const side = bat.slotIndex === 0 ? -1 : 1;
+            const cx = this.px + Math.cos(this.facingYaw) * side * 0.56 - Math.sin(this.facingYaw) * 0.16;
+            const cy = this.py + 1.98 + Math.sin(this.elapsedClock * 8 + bat.slotIndex * 1.4) * 0.08;
+            const cz = this.pz - Math.sin(this.facingYaw) * side * 0.56 - Math.cos(this.facingYaw) * 0.16;
+            const dx = cx - bat.x;
+            const dy = cy - bat.y;
+            const dz = cz - bat.z;
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist > 0.02) {
+              const step = Math.min(dist, 24 * dt);
+              bat.x += (dx / dist) * step;
+              bat.y += (dy / dist) * step;
+              bat.z += (dz / dist) * step;
+            }
+            bat.mesh.rotation.y = this.facingYaw;
+          } else if (bat.carryingDef) {
             const tx = this.px;
             const ty = this.py + 1.25;
             const tz = this.pz;
@@ -1634,6 +1665,7 @@ export class GameEngine {
 
       if (this.skinAbilityActiveTimer <= 0) {
         this.skinAbilityActiveId = null;
+        this.demonBatFlightActive = false;
         this.clearActiveSkinAbilityVisuals();
       }
     }
@@ -1744,7 +1776,9 @@ export class GameEngine {
     const skin = SKINS.find((s) => s.id === skinId) || SKINS[0];
     this.playerRig = buildPlayerRig(skin);
     this.playerRig.setCosmetics(this.cosmetics);
-    this.playerRig.applyWeight(this.state === 'playing' ? this.weight : 78);
+    this.playerRig.applyWeight(
+      this.state === 'playing' ? this.weight : skin.characterId === 'svyatik' ? 48 : 78,
+    );
     this.playerRig.root.visible = !this.state.startsWith('online_');
     if (this.state === 'title' && this.previewSpinMode && this.previewEndAnimId) {
       this.playerRig.setEndAnimShowcase(this.previewEndAnimId);
@@ -2087,7 +2121,8 @@ export class GameEngine {
       this.playerRig.root.visible = true;
       this.playerRig.root.position.set(0, 0, 0);
       this.playerRig.setEndAnimShowcase(null);
-      this.playerRig.applyWeight(78);
+      const titleSkin = SKINS.find((s) => s.id === this.skinId);
+      this.playerRig.applyWeight(titleSkin?.characterId === 'svyatik' ? 48 : 78);
       this.playerRig.setShieldVisible(false);
       this.playerRig.setGravityAuraVisible(false);
       this.playerRig.setPoisonAuraVisible(false);
@@ -2842,7 +2877,16 @@ export class GameEngine {
     const isIce = this.activeDebuff?.type === 'ice' || halfIceActive;
 
     const bobGodInvuln = this.isBobGodInvuln();
-    const effectiveMoveSpeed = stats.moveSpeed * (heavyGrav && !bobGodInvuln ? 0.68 : 1) * (this.caramelSlowActive && !bobGodInvuln ? 0.5 : 1);
+    const demonBatsActive =
+      this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiro_demon_bats';
+    if (!demonBatsActive) {
+      this.demonBatFlightActive = false;
+    }
+    const effectiveMoveSpeed =
+      stats.moveSpeed *
+      (heavyGrav && !bobGodInvuln ? 0.68 : 1) *
+      (this.caramelSlowActive && !bobGodInvuln ? 0.5 : 1) *
+      (this.demonBatFlightActive ? 1.2 : 1);
     const effectiveJumpForce =
       stats.jumpForce * (heavyGrav && !bobGodInvuln ? 0.72 : 1) * (zeroGrav ? 1.28 : 1);
 
@@ -2957,26 +3001,36 @@ export class GameEngine {
       this.facingYaw += diff * Math.min(1, dt * 14);
     }
 
-    // Coyote time & jump
+    // Coyote time, jump & Kiro Demon double-jump bat flight
     if (this.grounded) this.coyoteTimer = 0.1;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
 
-    if (!isEmoting && this.jumpBufferedTimer > 0 && this.coyoteTimer > 0) {
-      this.jumpBufferedTimer = 0;
-      this.coyoteTimer = 0;
-      this.grounded = false;
-      this.vy = effectiveJumpForce;
-      if (this.tutorialMode) this.tutorialJumped = true;
-      if (!isOnline && this.mode === 'endless') {
-        const nextW = clampWeight(this.weight - GAME_CONSTANTS.ENDLESS_JUMP_COST);
-        this.weight = this.tutorialMode ? Math.max(45, nextW) : nextW;
-        activeRig?.applyWeight(this.weight);
+    if (!isEmoting && this.jumpBufferedTimer > 0) {
+      if (this.coyoteTimer > 0) {
+        this.jumpBufferedTimer = 0;
+        this.coyoteTimer = 0;
+        this.grounded = false;
+        this.vy = effectiveJumpForce;
+        if (this.tutorialMode) this.tutorialJumped = true;
+        if (!isOnline && this.mode === 'endless') {
+          const nextW = clampWeight(this.weight - GAME_CONSTANTS.ENDLESS_JUMP_COST);
+          this.weight = this.tutorialMode ? Math.max(45, nextW) : nextW;
+          activeRig?.applyWeight(this.weight);
+        }
+        AudioEngine.playJump(this.weight);
+        if (activeRig) {
+          activeRig.bodyPivot.scale.set(0.84, 1.22, 0.84);
+        }
+        if (isOnline) this.onlineLastSyncDirty = true;
+      } else if (!this.grounded && demonBatsActive && !this.demonBatFlightActive) {
+        this.jumpBufferedTimer = 0;
+        this.demonBatFlightActive = true;
+        this.vy = Math.max(this.vy, 6.4);
+        AudioEngine.playJump(this.weight);
+        this.particles.emitBurst(this.px, this.py + 1.1, this.pz, 14, 0xf97316, 6.5, 0.95);
+        this.spawnPopup('🦇 FLIGHT!', '#f97316', this.px, 2.3, this.pz);
+        if (isOnline) this.onlineLastSyncDirty = true;
       }
-      AudioEngine.playJump(this.weight);
-      if (activeRig) {
-        activeRig.bodyPivot.scale.set(0.84, 1.22, 0.84);
-      }
-      if (isOnline) this.onlineLastSyncDirty = true;
     }
 
     const baseGrav =
@@ -2986,7 +3040,13 @@ export class GameEngine {
     let gravity = heavyGrav ? baseGrav * 1.45 : baseGrav;
     if (zeroGrav) gravity *= 0.45;
 
-    this.vy -= gravity * dt;
+    if (this.demonBatFlightActive && demonBatsActive) {
+      const holdingJump = this.keysHeld.has(kb.jump) || this.keysHeld.has('KeyK');
+      const desiredVy = holdingJump ? (this.py < 4.5 ? 3.8 : 0.2) : -1.15;
+      this.vy = THREE.MathUtils.damp(this.vy, desiredVy, 8.5, dt);
+    } else {
+      this.vy -= gravity * dt;
+    }
     this.px += this.vx * dt;
     this.py += this.vy * dt;
     this.pz += this.vz * dt;
@@ -3008,6 +3068,7 @@ export class GameEngine {
       this.py = 0;
       this.vy = 0;
       this.grounded = true;
+      this.demonBatFlightActive = false;
     } else if (!onPlatform || this.py > 0.05) {
       this.grounded = false;
     }
@@ -3259,18 +3320,26 @@ export class GameEngine {
   private updateJunkItems(dt: number) {
     const passiveOn = this.isPassiveUnlocked();
     const passives = getEffectiveFighterPassives(this.characterId, passiveOn);
+    const activeSkinId = this.getActiveSkinId();
     const darkMagnetActive =
       this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'bob_darklord_magnet';
-    const magnetRadius = darkMagnetActive
-      ? 38
-      : this.powerUpTimers.magnet
-        ? 8.5
-        : passives.passiveMagnetRadius;
-    const magnetPullSpeed = darkMagnetActive
-      ? 16.5
-      : this.powerUpTimers.magnet
-        ? 9.5
-        : 5.2;
+    const alienSlimeActive =
+      this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiwi_alien_slime';
+    const alienPassiveActive = activeSkinId === 'svyatik_alien';
+    const magnetRadius = Math.max(
+      darkMagnetActive ? 38 : 0,
+      alienSlimeActive ? 14.5 : 0,
+      this.powerUpTimers.magnet ? 8.5 : 0,
+      passives.passiveMagnetRadius,
+      alienPassiveActive ? 5.2 : 0,
+    );
+    const magnetPullSpeed = Math.max(
+      darkMagnetActive ? 16.5 : 0,
+      alienSlimeActive ? 13.5 : 0,
+      this.powerUpTimers.magnet ? 9.5 : 0,
+      passives.passiveMagnetRadius > 0 ? 5.2 : 0,
+      alienPassiveActive ? 6.2 : 0,
+    );
     const stats = computePlayerStats(this.weight, this.characterId, passiveOn);
     const pickupDist = 0.95 + (stats.bellyScale - 0.8) * 0.35;
 
@@ -3347,13 +3416,18 @@ export class GameEngine {
     const slimeActive =
       this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiwi_alien_slime';
     const slimeMult = slimeActive ? rollAlienSlimeMultiplier() : 1;
+    const demonBatsActive =
+      this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiro_demon_bats';
+    const demonMult = demonBatsActive ? rollDemonBatsMultiplier() : 1;
     const godWeightMult = item.weightMult ?? 1;
     const godCoinMult = item.coinMult ?? 1;
     const petBuffs = getPetGameplayBuffs(this.petId);
     const petWeightMult =
       petBuffs.fastFoodWeightMult * (isGolden ? petBuffs.rareGoldenFoodWeightMult : 1);
     const gainedWeight =
-      Math.round(item.def.weightGain * rareMult * slimeMult * petWeightMult * godWeightMult * 10) / 10;
+      Math.round(
+        item.def.weightGain * rareMult * slimeMult * demonMult * petWeightMult * godWeightMult * 10,
+      ) / 10;
     const gainedCoins = Math.round(item.def.coins * rareMult * petBuffs.coinMult * godCoinMult);
 
     this.weight = clampWeight(this.weight + gainedWeight);
@@ -3369,9 +3443,33 @@ export class GameEngine {
       ? dict.comicPopups.golden
       : dict.comicPopups.yum[Math.floor(Math.random() * dict.comicPopups.yum.length)];
     const slimeTag = slimeActive ? ` (x${slimeMult}!)` : '';
-    const slimeColor = slimeActive ? '#4ade80' : '#fde047';
+    const slimeColor = slimeMult >= 10 ? '#00ff88' : slimeMult >= 5 ? '#22d3ee' : '#4ade80';
+    const demonTag = demonBatsActive ? ` (🦇 x${demonMult}!)` : '';
+    if (slimeActive && slimeMult >= 5) {
+      this.particles.emitBurst(
+        item.x,
+        1.0,
+        item.z,
+        slimeMult === 10 ? 34 : 20,
+        slimeMult === 10 ? 0x00ff88 : 0x4ade80,
+        slimeMult === 10 ? 10.5 : 7.5,
+        1.35,
+      );
+      if (slimeMult === 10) {
+        AudioEngine.playCombo(10);
+      }
+    }
     if (!isGolden && slimeActive) {
-      this.spawnPopup(`${popupWord} +${gainedWeight}kg${slimeTag}`, slimeColor, item.x, 1.65, item.z);
+      const prefix = slimeMult === 10 ? '⚡ ULTRA x10! ' : '';
+      this.spawnPopup(`${prefix}${popupWord} +${gainedWeight}kg${slimeTag}`, slimeColor, item.x, 1.75, item.z);
+    } else if (!isGolden && demonBatsActive) {
+      this.spawnPopup(
+        `${popupWord} +${gainedWeight}kg${demonTag}`,
+        demonMult >= 5 ? '#fbbf24' : '#f97316',
+        item.x,
+        1.7,
+        item.z,
+      );
     }
 
     this.combo += 1;
@@ -3447,14 +3545,16 @@ export class GameEngine {
 
     if (isGolden) {
       this.slowMoRecordTimer = 0.7;
+      const multSuffix = slimeActive ? slimeTag : demonBatsActive ? demonTag : '';
+      const goldColor = slimeActive ? slimeColor : demonBatsActive ? '#f97316' : '#facc15';
       this.spawnPopup(
-        slimeActive ? `${dict.comicPopups.golden} +${gainedWeight}kg${slimeTag}` : dict.comicPopups.golden,
-        slimeActive ? '#4ade80' : '#facc15',
+        multSuffix ? `${dict.comicPopups.golden} +${gainedWeight}kg${multSuffix}` : dict.comicPopups.golden,
+        goldColor,
         item.x,
         1.8,
         item.z,
       );
-    } else if (!slimeActive) {
+    } else if (!slimeActive && !demonBatsActive) {
       const yums = dict.comicPopups.yum;
       const word = yums[Math.floor(Math.random() * yums.length)];
       this.spawnPopup(`${word} +${gainedWeight}kg`, '#fde047', item.x, 1.5, item.z);
@@ -3719,9 +3819,62 @@ export class GameEngine {
       const yDiff = Math.abs(pr.y - (this.py + 0.9));
       const hitRadius = pr.def.radius + 0.55;
 
-      // Kiwi Sun Beams: incinerate airborne veggies & fruits within 4.6m
-      if (this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiwi_sun_beams' && dist <= 4.6) {
-        this.particles.emitBurst(pr.x, pr.y, pr.z, 12, 0xfb923c, 7, 0.9);
+      // Kiwi Sun Guardian: 50% chance to invert veggie/fruit into +kg bonus on entering solar rings; 50% passes normally
+      if (
+        this.skinAbilityActiveTimer > 0 &&
+        this.skinAbilityActiveId === 'kiwi_sun_beams' &&
+        dist <= 4.6 &&
+        !pr.sunChecked
+      ) {
+        pr.sunChecked = true;
+        if (Math.random() < 0.5) {
+          const sunBonus = pr.def.weightLoss;
+          this.weight = clampWeight(this.weight + sunBonus);
+          this.maxWeight = Math.max(this.maxWeight, this.weight);
+          this.getActiveRig()?.applyWeight(this.weight);
+          AudioEngine.playPickup(true);
+          this.particles.emitBurst(pr.x, pr.y, pr.z, 16, 0xfacc15, 7.5, 1.05);
+          this.spawnPopup(`+${sunBonus}kg ☀️`, '#fde047', pr.x, 1.7, pr.z);
+          if (this.state === 'online_playing') this.onlineLastSyncDirty = true;
+          this.scene.remove(pr.group);
+          this.scene.remove(pr.telegraphRing);
+          disposeObjectTree(pr.group);
+          disposeObjectTree(pr.telegraphRing);
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+      }
+
+      // Bob God divine golden aura: transmute approaching veggies & fruits mid-air into regular burgers!
+      if (this.isBobGodInvuln() && dist <= 4.2 && yDiff <= 2.2) {
+        const burgerDef = JUNK_FOODS.find((j) => j.id === 'burger') ?? JUNK_FOODS[0];
+        const maxRad = Math.max(1.5, this.currentPlatformRadius - 0.6);
+        const dc = Math.hypot(pr.x - this.platformOffsetX, pr.z - this.platformOffsetZ);
+        let bx = pr.x;
+        let bz = pr.z;
+        if (dc > maxRad) {
+          const s = maxRad / dc;
+          bx = this.platformOffsetX + (bx - this.platformOffsetX) * s;
+          bz = this.platformOffsetZ + (bz - this.platformOffsetZ) * s;
+        }
+        const dropY = Math.max(0.15, pr.y);
+        const bGroup = new THREE.Group();
+        bGroup.add(buildJunkFoodMesh(burgerDef.id), createContactShadow(0.48));
+        bGroup.position.set(bx, dropY, bz);
+        this.scene.add(bGroup);
+        this.junkItems.push({
+          group: bGroup,
+          def: burgerDef,
+          x: bx,
+          z: bz,
+          age: 0,
+          collected: false,
+          fallY: dropY > 0.25 ? dropY : undefined,
+          fallSpeed: 6.5,
+        });
+        AudioEngine.playPickup(false);
+        this.particles.emitBurst(pr.x, pr.y, pr.z, 14, 0xfef08a, 7, 0.95);
+        this.spawnPopup('🍔✨', '#fde047', pr.x, Math.max(1.4, pr.y + 0.5), pr.z);
         this.scene.remove(pr.group);
         this.scene.remove(pr.telegraphRing);
         disposeObjectTree(pr.group);
@@ -3730,14 +3883,13 @@ export class GameEngine {
         continue;
       }
 
-      // Miro Golem Dome: deflect projectiles outward within 2.6m
-      if (
+      // Miro Golem Dome & Kiro Emperor Barrier: deflect all veggies & fruits outward within 2.6m
+      const barrierActive =
         this.skinAbilityActiveTimer > 0 &&
-        this.skinAbilityActiveId === 'miro_golem_dome' &&
-        !pr.isDeflected &&
-        dist <= 2.6 &&
-        yDiff <= 1.8
-      ) {
+        (this.skinAbilityActiveId === 'miro_golem_dome' ||
+          this.skinAbilityActiveId === 'kiro_emperor_feast');
+      if (barrierActive && !pr.isDeflected && dist <= 2.6 && yDiff <= 1.8) {
+        const isEmperor = this.skinAbilityActiveId === 'kiro_emperor_feast';
         const nx = dist > 0.01 ? (pr.x - this.px) / dist : 0;
         const nz = dist > 0.01 ? (pr.z - this.pz) / dist : 1;
         const spd = Math.max(8, Math.hypot(pr.vx, pr.vz));
@@ -3745,8 +3897,11 @@ export class GameEngine {
         pr.vz = nz * spd * 1.35;
         pr.vy = Math.max(pr.vy, 3.5);
         pr.isDeflected = true;
-        this.particles.emitBurst(pr.x, pr.y, pr.z, 10, 0xfbbf24, 6, 0.85);
-        this.spawnPopup('BOUNCE!', '#fbbf24', pr.x, 1.5, pr.z);
+        if (isEmperor) {
+          AudioEngine.playShieldAbsorb();
+        }
+        this.particles.emitBurst(pr.x, pr.y, pr.z, 10, isEmperor ? 0xfacc15 : 0xfbbf24, 6, 0.85);
+        this.spawnPopup(isEmperor ? 'BARRIER! 👑' : 'BOUNCE!', isEmperor ? '#facc15' : '#fbbf24', pr.x, 1.5, pr.z);
         continue;
       }
 
@@ -5238,7 +5393,7 @@ export class GameEngine {
         entry.renderYaw = 0;
         entry.rig.root.position.set(tx, 0, tz);
         entry.rig.root.rotation.y = this.onlineLobbyYaw;
-        entry.rig.applyWeight(78);
+        entry.rig.applyWeight(p.skinId.startsWith('svyatik_') ? 48 : 78);
         entry.rig.setEndAnimShowcase(null);
         entry.rig.setShieldVisible(false);
         entry.rig.setPoisonAuraVisible(false);

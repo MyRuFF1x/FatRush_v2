@@ -206,10 +206,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     skin.emissiveAccent ? 0.55 : 0,
   );
   const makeHairVariantMat = (hex: number, roughness = 0.66) => {
+    // Disable negative polygonOffset on hair to avoid depth-fighting speckles across overlapping strands/helmets
     const mat = makeMat(hex, roughness, 0.06);
-    mat.polygonOffset = true;
-    mat.polygonOffsetFactor = -3;
-    mat.polygonOffsetUnits = -3;
+    mat.polygonOffset = false;
     return mat;
   };
   const hairBaseColor = new THREE.Color(skin.hairColor);
@@ -266,70 +265,137 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   torso.position.set(0, BASE_TORSO_Y, 0);
   spinGroup.add(torso);
 
-  // Unified silky-smooth pear/bean torso (for Kiwi, use smooth contoured LatheGeometry with zero protruding spheres)
+  // Unified torso: for Kiwi, build an anatomical hourglass LatheGeometry (36 radial segments)
+  // with narrow waist (0.72x width / 0.68x depth), smooth 1.05x flared hips, and soft cosine chest curve.
   const isKiwiChar = skin.characterId === 'svyatik';
-  const kiwiTorsoProfile: Array<[number, number]> = [
-    [0.01, -0.37],
-    [0.29, -0.34],
-    [0.435, -0.23],
-    [0.46, -0.15],
-    [0.375, -0.04],
-    [0.34, 0.03],
-    [0.395, 0.135],
-    [0.42, 0.215],
-    [0.35, 0.315],
-    [0.24, 0.375],
-    [0.15, 0.405],
-    [0.01, 0.415],
+  // Knots: [y, rx, rz, bustZ, gluteZ] relative to BASE_BELLY_R = 0.368
+  const kiwiSplineKnots: Array<[number, number, number, number, number]> = [
+    [-0.38, 0.01, 0.01, 0.0, 0.0],
+    [-0.355, 0.248, 0.205, 0.0, 0.022],
+    [-0.245, 0.368 * 1.05, 0.272, 0.004, 0.078], // Hips: 1.05x flare (~0.386) + soft rear contour
+    [-0.135, 0.336, 0.256, 0.002, 0.04],
+    [-0.02, 0.368 * 0.72, 0.368 * 0.68, 0.0, 0.0], // Narrow waist: 0.72x (~0.265) / 0.68x (~0.250)
+    [0.08, 0.296, 0.248, 0.028, 0.0],
+    [0.18, 0.326, 0.248, 0.094, 0.002], // Soft forward cosine bust curve
+    [0.29, 0.308, 0.222, 0.022, 0.0],
+    [0.37, 0.195, 0.172, 0.003, 0.0],
+    [0.41, 0.138, 0.128, 0.0, 0.0],
+    [0.422, 0.01, 0.01, 0.0, 0.0],
   ];
 
-  const sampleKiwiProfileRadius = (y: number): number => {
-    if (y <= kiwiTorsoProfile[0][1]) return kiwiTorsoProfile[0][0];
-    const last = kiwiTorsoProfile[kiwiTorsoProfile.length - 1];
-    if (y >= last[1]) return last[0];
-    for (let i = 0; i < kiwiTorsoProfile.length - 1; i++) {
-      const [r0, y0] = kiwiTorsoProfile[i];
-      const [r1, y1] = kiwiTorsoProfile[i + 1];
-      if (y >= y0 && y <= y1) {
-        const t = (y - y0) / Math.max(1e-5, y1 - y0);
-        return r0 + (r1 - r0) * t;
+  const catmull1D = (p0: number, p1: number, p2: number, p3: number, t: number): number => {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (
+      0.5 *
+      (2 * p1 +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    );
+  };
+
+  const sampleKiwiTorsoParams = (
+    y: number,
+  ): { rx: number; rz: number; bustZ: number; gluteZ: number } => {
+    const lastIdx = kiwiSplineKnots.length - 1;
+    if (y <= kiwiSplineKnots[0][0]) {
+      return { rx: kiwiSplineKnots[0][1], rz: kiwiSplineKnots[0][2], bustZ: 0, gluteZ: 0 };
+    }
+    if (y >= kiwiSplineKnots[lastIdx][0]) {
+      return { rx: kiwiSplineKnots[lastIdx][1], rz: kiwiSplineKnots[lastIdx][2], bustZ: 0, gluteZ: 0 };
+    }
+    for (let i = 0; i < lastIdx; i++) {
+      const y1 = kiwiSplineKnots[i][0];
+      const y2 = kiwiSplineKnots[i + 1][0];
+      if (y >= y1 && y <= y2) {
+        const t = Math.max(0, Math.min(1, (y - y1) / Math.max(1e-5, y2 - y1)));
+        const k0 = kiwiSplineKnots[Math.max(0, i - 1)];
+        const k1 = kiwiSplineKnots[i];
+        const k2 = kiwiSplineKnots[i + 1];
+        const k3 = kiwiSplineKnots[Math.min(lastIdx, i + 2)];
+        return {
+          rx: Math.max(0.01, catmull1D(k0[1], k1[1], k2[1], k3[1], t)),
+          rz: Math.max(0.01, catmull1D(k0[2], k1[2], k2[2], k3[2], t)),
+          bustZ: Math.max(0, catmull1D(k0[3], k1[3], k2[3], k3[3], t)),
+          gluteZ: Math.max(0, catmull1D(k0[4], k1[4], k2[4], k3[4], t)),
+        };
       }
     }
-    return 0.34;
+    return { rx: 0.28, rz: 0.24, bustZ: 0, gluteZ: 0 };
+  };
+
+  // angle follows LatheGeometry phi convention: x = r * sin(angle), z = r * cos(angle) (angle = 0 is +Z front)
+  const evalKiwiSurfacePoint = (y: number, angle: number, offset = 0): THREE.Vector3 => {
+    const { rx, rz, bustZ, gluteZ } = sampleKiwiTorsoParams(y);
+    const dirX = Math.sin(angle);
+    const dirZ = Math.cos(angle);
+    const poleFade = Math.min(1, Math.max(0, (rx - 0.015) / 0.1));
+    const effOff = offset * poleFade;
+    // Smooth C1 raised-cosine forward chest & rear hip curves (no spheres or sharp edges)
+    const frontMask = dirZ > 0 ? 0.5 * (1 - Math.cos(Math.PI * Math.pow(dirZ, 0.85))) : 0;
+    const backMask = dirZ < 0 ? 0.5 * (1 - Math.cos(Math.PI * Math.pow(-dirZ, 0.85))) : 0;
+    return new THREE.Vector3(
+      dirX * (rx + effOff),
+      y,
+      dirZ * (rz + effOff) + bustZ * frontMask - gluteZ * backMask,
+    );
+  };
+
+  const buildKiwiDeformedLathe = (
+    yMin: number,
+    yMax: number,
+    radialOffset = 0,
+    capBottom = false,
+    capTop = false,
+    rings = 24,
+  ): THREE.LatheGeometry => {
+    const pts: THREE.Vector2[] = [];
+    const safeMin = Math.max(-0.38, yMin);
+    const safeMax = Math.min(0.422, yMax);
+    if (capBottom && safeMin > -0.375) {
+      pts.push(new THREE.Vector2(Math.max(0.02, 0.92), safeMin));
+    }
+    for (let r = 0; r <= rings; r++) {
+      const yy = safeMin + (safeMax - safeMin) * (r / rings);
+      pts.push(new THREE.Vector2(1.0, yy));
+    }
+    if (capTop && safeMax < 0.418) {
+      pts.push(new THREE.Vector2(Math.max(0.02, 0.92), safeMax));
+    }
+    const geo = new THREE.LatheGeometry(pts, 36);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let vi = 0; vi < pos.count; vi++) {
+      const vx = pos.getX(vi);
+      const vy = pos.getY(vi);
+      const vz = pos.getZ(vi);
+      const planar = Math.hypot(vx, vz);
+      if (planar < 1e-5) {
+        pos.setXYZ(vi, 0, vy, 0);
+        continue;
+      }
+      const angle = Math.atan2(vx, vz);
+      const isInnerLip = planar < 0.96;
+      const effOffset = isInnerLip ? Math.max(-0.008, radialOffset - 0.016) : radialOffset;
+      const p = evalKiwiSurfacePoint(vy, angle, effOffset);
+      pos.setXYZ(vi, p.x, p.y, p.z);
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+    return geo;
   };
 
   const buildKiwiOverlayLathe = (
     yMin: number,
     yMax: number,
-    radialOffset = 0.025,
+    radialOffset = 0.015,
     capBottom = false,
     capTop = false,
-  ): THREE.LatheGeometry => {
-    const pts: THREE.Vector2[] = [];
-    const rStart = sampleKiwiProfileRadius(yMin) + radialOffset;
-    if (capBottom) {
-      pts.push(new THREE.Vector2(Math.max(0.01, rStart - 0.015), yMin));
-    }
-    pts.push(new THREE.Vector2(rStart, yMin));
-    for (const [r, y] of kiwiTorsoProfile) {
-      if (y > yMin + 0.002 && y < yMax - 0.002) {
-        pts.push(new THREE.Vector2(r + radialOffset, y));
-      }
-    }
-    const rEnd = sampleKiwiProfileRadius(yMax) + radialOffset;
-    pts.push(new THREE.Vector2(rEnd, yMax));
-    if (capTop) {
-      pts.push(new THREE.Vector2(Math.max(0.01, rEnd - 0.015), yMax));
-    }
-    return new THREE.LatheGeometry(pts, 28);
-  };
+  ): THREE.LatheGeometry => buildKiwiDeformedLathe(yMin, yMax, radialOffset, capBottom, capTop, 16);
 
   let bellyGeo: THREE.BufferGeometry;
   if (isKiwiChar) {
-    bellyGeo = new THREE.LatheGeometry(
-      kiwiTorsoProfile.map(([r, y]) => new THREE.Vector2(r, y)),
-      28,
-    );
+    bellyGeo = buildKiwiDeformedLathe(-0.38, 0.422, 0, false, false, 28);
   } else {
     bellyGeo = new THREE.SphereGeometry(BASE_BELLY_R, 28, 22);
   }
@@ -339,7 +405,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   );
   bellyMesh.position.set(0, 0.02, 0.02);
   bellyMesh.castShadow = true;
-  bellyMesh.add(makeOutlineShell(bellyGeo, 1.042));
+  // Keep Kiwi's dark BackSide outline shell tightly inside +0.015 clothing clearance so it never bleeds through
+  bellyMesh.add(makeOutlineShell(bellyGeo, isKiwiChar ? 1.016 : 1.042));
   torso.add(bellyMesh);
 
   let kiwiSkirtGroup: THREE.Group | null = null;
@@ -416,13 +483,17 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   torso.add(head);
 
   // Clear sculpted neck so head & collar separation reads crisply without gaps
-  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.195, 0.2, 16), skinMat);
+  const neckMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(isKiwiChar ? 0.12 : 0.155, isKiwiChar ? 0.145 : 0.195, 0.2, 16),
+    skinMat,
+  );
   neckMesh.position.y = 0.035;
   head.add(neckMesh);
 
   // Slightly squashed cute stylized head sphere centered above neck pivot
+  const headRadius = 0.365;
   const headCenterY = 0.28;
-  const headGeo = new THREE.SphereGeometry(0.365, 24, 20);
+  const headGeo = new THREE.SphereGeometry(headRadius, 24, 20);
   const headMesh = new THREE.Mesh(headGeo, skinMat);
   headMesh.position.y = headCenterY;
   headMesh.scale.set(1.04, 0.96, 1.0);
@@ -716,7 +787,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   tearGroup.add(leftTearA, leftTearB, rightTearA, rightTearB);
   head.add(tearGroup);
 
-  // Sculpted per-character hairstyles (zero forehead/brow clipping, +0.055+ radial clearance, base y > 0.066, polygonOffset -3)
+  // Sculpted per-character hairstyles: base cap radius = headRadius * 1.03,
+  // bottom edge seated flush on upper skull hemisphere (y = headCenterY + headRadius * 0.12),
+  // zero floating gap and zero hair overlay on closed helmets/visors.
   const hairGroup = new THREE.Group();
   hairGroup.position.y = headCenterY;
   head.add(hairGroup);
@@ -741,14 +814,52 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   let kiwiPigtailL: THREE.Group | null = null;
   let kiwiPigtailR: THREE.Group | null = null;
 
+  const hairCapRadius = headRadius * 1.03;
+  const capRx = hairCapRadius * 1.04;
+  const capRy = hairCapRadius * 0.96;
+  const capRz = hairCapRadius;
+  // Exact polar angle so cap lower rim sits at y = headRadius * 0.12 on upper skull hemisphere
+  const baseCapTheta = Math.acos(0.12 / (1.03 * 0.96));
+  const createFittedHairCap = (
+    tiltX = -0.26,
+    thetaLength = baseCapTheta,
+    mat: THREE.Material = hairShadeMat,
+  ) => {
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(hairCapRadius, 24, 16, 0, Math.PI * 2, 0, thetaLength),
+      mat,
+    );
+    // Centered at head sphere origin (0, 0, 0 inside hairGroup => y = headCenterY in head space)
+    cap.position.set(0, 0, 0);
+    cap.scale.set(1.04, 0.96, 1.0);
+    cap.rotation.x = tiltX;
+    return cap;
+  };
+
+  // Projects any skull-hugging anchor point directly onto the 1.03 ellipsoid cap surface (compensating for strand X/Z scale)
+  const snapToCap = (
+    x: number,
+    y: number,
+    z: number,
+    outOff = 0,
+    scaleX = 1,
+    scaleZ = 1,
+  ): [number, number, number] => {
+    const rx = capRx + outOff;
+    const ry = capRy + outOff;
+    const rz = capRz + outOff;
+    const k = Math.sqrt((x / rx) ** 2 + (y / ry) ** 2 + (z / rz) ** 2) || 1;
+    return [x / k / scaleX, y / k, z / k / scaleZ];
+  };
+
   const addTaperedHairStrand = (
     parent: THREE.Object3D,
     pts: Array<[number, number, number]>,
     radiusStart: number,
     radiusEnd: number,
     mat: THREE.Material = hairMat,
-    scaleX = 1.08,
-    scaleZ = 0.84,
+    scaleX = 1.04,
+    scaleZ = 0.88,
     tubularSegs = 16,
     radialSegs = 10,
   ) => {
@@ -776,11 +887,11 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
     const startPt = pts[0];
     const startCap = new THREE.Mesh(new THREE.SphereGeometry(radiusStart * 0.96, 10, 8), mat);
-    startCap.position.set(startPt[0] / scaleX, startPt[1], startPt[2] / scaleZ);
+    startCap.position.set(startPt[0], startPt[1], startPt[2]);
 
     const endPt = pts[pts.length - 1];
     const endCap = new THREE.Mesh(new THREE.SphereGeometry(radiusEnd * 0.98, 10, 8), mat);
-    endCap.position.set(endPt[0] / scaleX, endPt[1], endPt[2] / scaleZ);
+    endCap.position.set(endPt[0], endPt[1], endPt[2]);
 
     strand.add(startCap, endCap);
     parent.add(strand);
@@ -789,236 +900,209 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
   if (!hasFullHat) {
     if (isKiwi) {
-      // Kiwi: center-parted crown + swept curtain bangs strictly above brows + 10 tapered wavy 3D chestnut locks
+      // Kiwi: fitted 1.03 base cap + swept curtain bangs strictly above brows + 10 tapered wavy 3D chestnut locks
+      hairGroup.add(createFittedHairCap(-0.24, baseCapTheta, hairShadeMat));
+
       for (const side of [-1, 1] as const) {
-        const crownHalf = new THREE.Mesh(
-          new THREE.SphereGeometry(
-            0.424,
-            22,
-            16,
-            side === -1 ? Math.PI * 0.52 : -Math.PI * 0.48,
-            Math.PI * 0.96,
-            0,
-            Math.PI * 0.47,
-          ),
-          hairShadeMat,
-        );
-        crownHalf.position.set(side * 0.014, 0.072, -0.015);
-        crownHalf.scale.set(1.055, 0.98, 1.03);
-        crownHalf.rotation.x = -0.22;
-        crownHalf.rotation.z = -side * 0.05;
-        hairGroup.add(crownHalf);
-
-        // Swept curtain bangs cleanly framing forehead strictly above eyebrows
+        // Swept curtain bangs snapped directly to 1.03 cap surface
         addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.018, 0.37, 0.24],
-            [side * 0.145, 0.315, 0.355],
-            [side * 0.265, 0.235, 0.34],
-            [side * 0.35, 0.14, 0.225],
+            snapToCap(side * 0.02, 0.325, 0.19, 0.006, 1.05, 0.82),
+            snapToCap(side * 0.15, 0.275, 0.28, 0.01, 1.05, 0.82),
+            snapToCap(side * 0.27, 0.205, 0.265, 0.014, 1.05, 0.82),
+            snapToCap(side * 0.355, 0.11, 0.175, 0.016, 1.05, 0.82),
           ],
-          0.068,
-          0.036,
+          0.058,
+          0.032,
           hairMat,
-          1.08,
-          0.76,
+          1.05,
+          0.82,
         );
 
-        // Soft upper framing highlight strand
+        // Soft upper framing highlight strand hugging cap contour
         addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.035, 0.39, 0.15],
-            [side * 0.2, 0.35, 0.26],
-            [side * 0.345, 0.24, 0.2],
-            [side * 0.405, 0.105, 0.1],
+            snapToCap(side * 0.035, 0.34, 0.11, 0.008, 1.04, 0.84),
+            snapToCap(side * 0.2, 0.3, 0.2, 0.01, 1.04, 0.84),
+            snapToCap(side * 0.335, 0.2, 0.15, 0.012, 1.04, 0.84),
+            snapToCap(side * 0.385, 0.085, 0.075, 0.014, 1.04, 0.84),
           ],
-          0.066,
-          0.034,
+          0.054,
+          0.03,
           hairHighlightMat,
-          1.06,
-          0.8,
+          1.04,
+          0.84,
         );
 
-        // Wavy shoulder-framing front locks cascading clear of collarbone & torso
+        // Wavy shoulder-framing front locks anchored cleanly to temple cap
+        const waveRoot = snapToCap(side * 0.365, 0.085, 0.065, 0.004);
         const wavePivot = new THREE.Group();
-        wavePivot.position.set(side * 0.345, 0.125, 0.08);
+        wavePivot.position.set(waveRoot[0], waveRoot[1], waveRoot[2]);
         addTaperedHairStrand(
           wavePivot,
           [
-            [0, 0.07, 0.02],
-            [side * 0.065, -0.11, 0.13],
-            [side * 0.025, -0.28, 0.1],
-            [side * 0.08, -0.45, 0.14],
-            [side * 0.035, -0.58, 0.16],
+            [0, 0.045, 0.008],
+            [side * 0.048, -0.11, 0.095],
+            [side * 0.018, -0.28, 0.08],
+            [side * 0.062, -0.45, 0.11],
+            [side * 0.025, -0.58, 0.125],
           ],
-          0.082,
-          0.038,
+          0.072,
+          0.036,
           hairMat,
-          1.05,
-          0.78,
+          1.03,
+          0.8,
         );
         hairGroup.add(wavePivot);
         if (side === -1) kiwiPigtailL = wavePivot;
         else kiwiPigtailR = wavePivot;
       }
 
-      // Neat sculpted center-part volume
-      const partCrown = new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 10), hairHighlightMat);
-      partCrown.position.set(0, 0.378, 0.13);
-      partCrown.scale.set(1.22, 0.52, 1.1);
-      hairGroup.add(partCrown);
+      if (skin.accessory !== 'pirate_hat') {
+        const partCrown = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 10), hairHighlightMat);
+        partCrown.position.set(0, capRy - 0.022, 0.085);
+        partCrown.scale.set(1.15, 0.38, 1.05);
+        hairGroup.add(partCrown);
+      }
 
-      // 4 long cascading wavy back locks (total 10 sculpted 3D strands) with generous back clearance
+      // 4 long cascading wavy back locks anchored flush to nape of 1.03 cap
       kiwiHairBackPivot = new THREE.Group();
-      kiwiHairBackPivot.position.set(0, 0.13, -0.24);
+      kiwiHairBackPivot.position.set(0, 0.085, -0.245);
       const backStrands: Array<{ pts: Array<[number, number, number]>; r0: number; r1: number; m: THREE.Material }> = [
         {
           pts: [
-            [-0.23, 0.11, -0.02],
-            [-0.29, -0.14, -0.16],
-            [-0.24, -0.37, -0.11],
-            [-0.29, -0.59, -0.16],
+            [-0.2, 0.1, -0.02],
+            [-0.255, -0.14, -0.135],
+            [-0.215, -0.37, -0.09],
+            [-0.26, -0.59, -0.13],
           ],
-          r0: 0.104,
-          r1: 0.048,
+          r0: 0.092,
+          r1: 0.044,
           m: hairShadeMat,
         },
         {
           pts: [
-            [-0.085, 0.14, -0.05],
-            [-0.095, -0.15, -0.19],
-            [-0.065, -0.41, -0.14],
-            [-0.1, -0.64, -0.18],
+            [-0.075, 0.125, -0.04],
+            [-0.085, -0.15, -0.16],
+            [-0.055, -0.41, -0.12],
+            [-0.09, -0.64, -0.155],
           ],
-          r0: 0.118,
-          r1: 0.052,
+          r0: 0.102,
+          r1: 0.046,
           m: hairMat,
         },
         {
           pts: [
-            [0.085, 0.14, -0.05],
-            [0.095, -0.15, -0.19],
-            [0.065, -0.41, -0.14],
-            [0.1, -0.64, -0.18],
+            [0.075, 0.125, -0.04],
+            [0.085, -0.15, -0.16],
+            [0.055, -0.41, -0.12],
+            [0.09, -0.64, -0.155],
           ],
-          r0: 0.118,
-          r1: 0.052,
+          r0: 0.102,
+          r1: 0.046,
           m: hairMat,
         },
         {
           pts: [
-            [0.23, 0.11, -0.02],
-            [0.29, -0.14, -0.16],
-            [0.24, -0.37, -0.11],
-            [0.29, -0.59, -0.16],
+            [0.2, 0.1, -0.02],
+            [0.255, -0.14, -0.135],
+            [0.215, -0.37, -0.09],
+            [0.26, -0.59, -0.13],
           ],
-          r0: 0.104,
-          r1: 0.048,
+          r0: 0.092,
+          r1: 0.044,
           m: hairShadeMat,
         },
       ];
       for (const b of backStrands) {
-        addTaperedHairStrand(kiwiHairBackPivot, b.pts, b.r0, b.r1, b.m, 1.16, 0.72);
+        addTaperedHairStrand(kiwiHairBackPivot, b.pts, b.r0, b.r1, b.m, 1.1, 0.78);
       }
       hairGroup.add(kiwiHairBackPivot);
     } else if (charId === 'yura') {
-      // Bob: 11 tousled sculpted 3D locks (5 curved front bangs strictly above brows + 4 crown waves + 2 temple/nape sweeps)
-      const innerCrown = new THREE.Mesh(
-        new THREE.SphereGeometry(0.422, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
-        hairShadeMat,
-      );
-      innerCrown.position.y = 0.072;
-      innerCrown.scale.set(1.06, 0.98, 1.04);
-      innerCrown.rotation.x = -0.22;
-      hairGroup.add(innerCrown);
+      // Bob: flush 1.03 cap + 11 tousled locks snapped strictly onto cap surface (above visor & brows)
+      hairGroup.add(createFittedHairCap(-0.28, baseCapTheta, hairShadeMat));
 
-      // 5 tousled curved front bangs sitting cleanly above eyebrows (y >= 0.22)
       const bobBangs: Array<[number, number, number, number]> = [
-        [-0.22, 0.255, 0.305, -0.34],
-        [-0.11, 0.235, 0.355, -0.16],
-        [0.0, 0.228, 0.365, 0.04],
-        [0.115, 0.238, 0.352, 0.18],
-        [0.225, 0.26, 0.3, 0.34],
+        [-0.21, 0.225, 0.285, -0.3],
+        [-0.105, 0.21, 0.33, -0.14],
+        [0.0, 0.205, 0.338, 0.03],
+        [0.11, 0.212, 0.328, 0.16],
+        [0.215, 0.228, 0.28, 0.3],
       ];
       bobBangs.forEach(([tx, ty, tz, sweepX], idx) => {
         addTaperedHairStrand(
           hairGroup,
           [
-            [tx * 0.42, 0.39, 0.11],
-            [tx * 0.84, 0.345, 0.265],
-            [tx + sweepX * 0.05, ty, tz],
+            snapToCap(tx * 0.4, 0.33, 0.11, 0.006, 1.06, 0.88),
+            snapToCap(tx * 0.82, 0.295, 0.24, 0.01, 1.06, 0.88),
+            snapToCap(tx + sweepX * 0.035, ty, tz, 0.018, 1.06, 0.88),
           ],
-          0.078,
-          0.038,
+          0.06,
+          0.032,
           idx % 2 === 0 ? hairMat : hairHighlightMat,
-          1.12,
-          0.84,
+          1.06,
+          0.88,
         );
       });
 
-      // 4 layered sculpted crown & back volume locks
       const bobCrownLocks: Array<{ pts: Array<[number, number, number]>; mat: THREE.Material }> = [
         {
           pts: [
-            [-0.14, 0.39, 0.12],
-            [-0.19, 0.44, -0.06],
-            [-0.17, 0.32, -0.33],
+            snapToCap(-0.135, 0.33, 0.1, 0.008, 1.08, 0.94),
+            snapToCap(-0.175, 0.33, -0.075, 0.01, 1.08, 0.94),
+            snapToCap(-0.155, 0.23, -0.3, 0.008, 1.08, 0.94),
           ],
           mat: hairMat,
         },
         {
           pts: [
-            [0.02, 0.41, 0.1],
-            [0.03, 0.465, -0.08],
-            [0.01, 0.31, -0.36],
+            snapToCap(0.015, 0.35, 0.09, 0.01, 1.08, 0.94),
+            snapToCap(0.025, 0.345, -0.09, 0.012, 1.08, 0.94),
+            snapToCap(0.01, 0.235, -0.32, 0.008, 1.08, 0.94),
           ],
           mat: hairHighlightMat,
         },
         {
           pts: [
-            [0.15, 0.39, 0.12],
-            [0.2, 0.44, -0.06],
-            [0.18, 0.32, -0.33],
+            snapToCap(0.14, 0.33, 0.1, 0.008, 1.08, 0.94),
+            snapToCap(0.18, 0.33, -0.075, 0.01, 1.08, 0.94),
+            snapToCap(0.16, 0.23, -0.3, 0.008, 1.08, 0.94),
           ],
           mat: hairMat,
         },
         {
           pts: [
-            [0.0, 0.33, -0.24],
-            [0.0, 0.22, -0.4],
-            [0.0, 0.11, -0.39],
+            snapToCap(0.0, 0.26, -0.24, 0.006, 1.08, 0.94),
+            snapToCap(0.0, 0.165, -0.34, 0.008, 1.08, 0.94),
+            snapToCap(0.0, 0.07, -0.35, 0.008, 1.08, 0.94),
           ],
           mat: hairShadeMat,
         },
       ];
       for (const lock of bobCrownLocks) {
-        addTaperedHairStrand(hairGroup, lock.pts, 0.098, 0.05, lock.mat, 1.15, 0.92);
+        addTaperedHairStrand(hairGroup, lock.pts, 0.072, 0.04, lock.mat, 1.08, 0.94);
       }
 
-      // 2 side temple/nape framing locks cleanly above y = 0.085
       for (const side of [-1, 1] as const) {
         addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.26, 0.34, 0.06],
-            [side * 0.395, 0.23, -0.04],
-            [side * 0.365, 0.095, -0.15],
+            snapToCap(side * 0.25, 0.285, 0.055, 0.008, 1.03, 0.92),
+            snapToCap(side * 0.37, 0.185, -0.04, 0.012, 1.03, 0.92),
+            snapToCap(side * 0.345, 0.07, -0.14, 0.012, 1.03, 0.92),
           ],
-          0.084,
-          0.042,
+          0.064,
+          0.036,
           hairMat,
-          1.04,
+          1.03,
           0.92,
         );
       }
     } else if (charId === 'sanya') {
-      // Miro: zero helmet cap! 13 rich sculpted multi-lobe 3D curls across crown, high hairline, temples & nape
-      const curlCore = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), hairShadeMat);
-      curlCore.position.set(0, 0.34, -0.04);
-      curlCore.scale.set(1.38, 0.72, 1.32);
-      hairGroup.add(curlCore);
+      // Miro: flush 1.03 base cap + 13 sculpted 3D curls snapped cleanly onto cap surface & oriented outward
+      hairGroup.add(createFittedHairCap(-0.24, baseCapTheta, hairShadeMat));
 
       const addSculptedCurl = (
         x: number,
@@ -1029,147 +1113,145 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         subDx: number,
         subDy: number,
       ) => {
+        const [sx, sy, sz] = snapToCap(x, y, z, -0.015);
         const curlCluster = new THREE.Group();
-        curlCluster.position.set(x, y, z);
+        curlCluster.position.set(sx, sy, sz);
+        // Orient local +Z along the outward skull normal so lobes/rings never sink back into the skull
+        const normal = new THREE.Vector3(sx / capRx, sy / capRy, sz / capRz).normalize();
+        curlCluster.lookAt(sx + normal.x, sy + normal.y, sz + normal.z);
+
         const mainLobe = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), mat);
-        mainLobe.scale.set(1.12, 0.92, 1.06);
+        mainLobe.scale.set(1.1, 0.94, 0.95);
         mainLobe.castShadow = true;
 
-        const subLobe = new THREE.Mesh(new THREE.SphereGeometry(r * 0.68, 12, 10), hairHighlightMat);
-        subLobe.position.set(subDx * r * 0.58, subDy * r * 0.45, r * 0.24);
-        subLobe.scale.set(1.08, 0.88, 1.04);
+        const subLobe = new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 12, 10), hairHighlightMat);
+        subLobe.position.set(subDx * r * 0.48, subDy * r * 0.38, r * 0.32);
+        subLobe.scale.set(1.04, 0.9, 0.95);
 
         const curlRing = new THREE.Mesh(
-          new THREE.TorusGeometry(r * 0.48, r * 0.22, 8, 14, Math.PI * 1.45),
+          new THREE.TorusGeometry(r * 0.42, r * 0.19, 8, 14, Math.PI * 1.45),
           mat,
         );
-        curlRing.position.set(-subDx * r * 0.22, r * 0.22, r * 0.38);
-        curlRing.rotation.set(0.55, subDx * 0.4, subDy * 0.7);
+        curlRing.position.set(-subDx * r * 0.2, r * 0.18, r * 0.42);
+        curlRing.rotation.set(0.45, subDx * 0.35, subDy * 0.65);
 
         curlCluster.add(mainLobe, subLobe, curlRing);
         hairGroup.add(curlCluster);
       };
 
       const miroCurls: Array<[number, number, number, number, THREE.Material, number, number]> = [
-        // Front high hairline curls strictly above brows (y >= 0.28)
-        [0.0, 0.35, 0.28, 0.128, hairMat, 0.4, 0.7],
-        [-0.16, 0.325, 0.265, 0.124, hairHighlightMat, -0.6, 0.5],
-        [0.16, 0.325, 0.265, 0.124, hairMat, 0.6, 0.5],
-        // Upper temples (y >= 0.22)
-        [-0.31, 0.25, 0.15, 0.122, hairMat, -0.7, 0.3],
-        [0.31, 0.25, 0.15, 0.122, hairHighlightMat, 0.7, 0.3],
-        // Top crown curls
-        [-0.11, 0.44, 0.07, 0.142, hairHighlightMat, -0.4, 0.8],
-        [0.12, 0.435, 0.08, 0.138, hairMat, 0.5, 0.8],
-        [0.0, 0.46, -0.1, 0.136, hairMat, 0.2, 0.9],
-        [-0.25, 0.37, -0.1, 0.13, hairShadeMat, -0.7, 0.6],
-        [0.25, 0.37, -0.1, 0.13, hairShadeMat, 0.7, 0.6],
-        // Back & nape curls (base y >= 0.08)
-        [-0.17, 0.27, -0.32, 0.128, hairShadeMat, -0.5, -0.4],
-        [0.17, 0.27, -0.32, 0.128, hairMat, 0.5, -0.4],
-        [0.0, 0.21, -0.37, 0.126, hairShadeMat, 0.3, -0.5],
+        // Front hairline curls anchored cleanly on cap above brows
+        [0.0, 0.285, 0.24, 0.098, hairMat, 0.4, 0.7],
+        [-0.145, 0.265, 0.225, 0.094, hairHighlightMat, -0.6, 0.5],
+        [0.145, 0.265, 0.225, 0.094, hairMat, 0.6, 0.5],
+        // Upper temples
+        [-0.31, 0.195, 0.12, 0.096, hairMat, -0.7, 0.3],
+        [0.31, 0.195, 0.12, 0.096, hairHighlightMat, 0.7, 0.3],
+        // Crown curls sitting flush on 1.03 cap
+        [-0.115, 0.34, 0.06, 0.106, hairHighlightMat, -0.4, 0.8],
+        [0.115, 0.34, 0.065, 0.105, hairMat, 0.5, 0.8],
+        [0.0, 0.345, -0.09, 0.106, hairMat, 0.2, 0.9],
+        [-0.24, 0.285, -0.09, 0.102, hairShadeMat, -0.7, 0.6],
+        [0.24, 0.285, -0.09, 0.102, hairShadeMat, 0.7, 0.6],
+        // Back & nape curls
+        [-0.16, 0.2, -0.28, 0.098, hairShadeMat, -0.5, -0.4],
+        [0.16, 0.2, -0.28, 0.098, hairMat, 0.5, -0.4],
+        [0.0, 0.15, -0.32, 0.096, hairShadeMat, 0.3, -0.5],
       ];
       for (const [cx, cy, cz, cr, cmat, dx, dy] of miroCurls) {
         addSculptedCurl(cx, cy, cz, cr, cmat, dx, dy);
       }
     } else if (charId === 'dima') {
-      // Oliver: 9 sculpted 3D strands — dynamic curved quiff crest, lifted upward-and-sideways bangs above brows, full temples & cowlick
-      const hairCap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.422, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.46),
-        hairShadeMat,
-      );
-      hairCap.position.y = 0.074;
-      hairCap.scale.set(1.05, 0.98, 1.03);
-      hairCap.rotation.x = -0.22;
-      hairGroup.add(hairCap);
+      // Oliver: flush 1.03 cap + snapped curved quiff crest, lifted bangs, temple sweeps & cowlick
+      hairGroup.add(createFittedHairCap(-0.26, baseCapTheta, hairShadeMat));
 
-      // 1. Signature curved swept quiff crest
+      // 1. Curved swept quiff crest anchored directly onto front-top of 1.03 cap
       addTaperedHairStrand(
         hairGroup,
         [
-          [-0.08, 0.31, 0.315],
-          [0.02, 0.455, 0.235],
-          [0.075, 0.475, 0.04],
-          [0.04, 0.39, -0.22],
+          snapToCap(-0.075, 0.245, 0.285, 0.012, 1.08, 0.94),
+          snapToCap(0.02, 0.335, 0.185, 0.02, 1.08, 0.94),
+          snapToCap(0.065, 0.355, 0.02, 0.018, 1.08, 0.94),
+          snapToCap(0.035, 0.295, -0.2, 0.01, 1.08, 0.94),
         ],
-        0.104,
-        0.056,
-        hairHighlightMat,
-        1.18,
-        0.96,
-      );
-
-      // 2-4. Three lifted upward-and-sideways bangs strictly above eyebrows (y >= 0.23)
-      addTaperedHairStrand(
-        hairGroup,
-        [
-          [-0.17, 0.26, 0.32],
-          [-0.08, 0.35, 0.315],
-          [0.03, 0.395, 0.255],
-        ],
-        0.068,
-        0.038,
-        hairMat,
-        1.1,
-        0.86,
-      );
-      addTaperedHairStrand(
-        hairGroup,
-        [
-          [0.02, 0.235, 0.35],
-          [0.14, 0.305, 0.335],
-          [0.25, 0.34, 0.235],
-        ],
-        0.07,
-        0.038,
-        hairMat,
-        1.1,
-        0.86,
-      );
-      addTaperedHairStrand(
-        hairGroup,
-        [
-          [-0.24, 0.245, 0.27],
-          [-0.29, 0.325, 0.195],
-          [-0.22, 0.385, 0.07],
-        ],
-        0.066,
-        0.036,
+        0.076,
+        0.042,
         hairHighlightMat,
         1.08,
+        0.94,
+      );
+
+      // 2-4. Three lifted upward-and-sideways bangs strictly above eyebrows
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          snapToCap(-0.16, 0.22, 0.285, 0.014, 1.06, 0.88),
+          snapToCap(-0.075, 0.285, 0.265, 0.012, 1.06, 0.88),
+          snapToCap(0.03, 0.325, 0.2, 0.008, 1.06, 0.88),
+        ],
+        0.054,
+        0.032,
+        hairMat,
+        1.06,
+        0.88,
+      );
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          snapToCap(0.02, 0.205, 0.315, 0.016, 1.06, 0.88),
+          snapToCap(0.135, 0.26, 0.285, 0.014, 1.06, 0.88),
+          snapToCap(0.235, 0.285, 0.195, 0.01, 1.06, 0.88),
+        ],
+        0.056,
+        0.032,
+        hairMat,
+        1.06,
+        0.88,
+      );
+      addTaperedHairStrand(
+        hairGroup,
+        [
+          snapToCap(-0.225, 0.215, 0.24, 0.014, 1.04, 0.88),
+          snapToCap(-0.275, 0.275, 0.165, 0.012, 1.04, 0.88),
+          snapToCap(-0.205, 0.32, 0.055, 0.008, 1.04, 0.88),
+        ],
+        0.052,
+        0.03,
+        hairHighlightMat,
+        1.04,
         0.88,
       );
 
-      // 5-6. Full sculpted temple side-sweeps
+      // 5-6. Sculpted temple side-sweeps
       for (const side of [-1, 1] as const) {
         addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.23, 0.36, 0.1],
-            [side * 0.375, 0.245, 0.06],
-            [side * 0.365, 0.105, -0.06],
+            snapToCap(side * 0.225, 0.295, 0.085, 0.008, 1.03, 0.9),
+            snapToCap(side * 0.355, 0.195, 0.05, 0.012, 1.03, 0.9),
+            snapToCap(side * 0.345, 0.08, -0.055, 0.012, 1.03, 0.9),
           ],
-          0.088,
-          0.042,
+          0.068,
+          0.036,
           hairMat,
-          1.05,
+          1.03,
           0.9,
         );
       }
 
-      // 7. Crown cowlick strand
+      // 7. Crown cowlick strand anchored flush onto cap (zero air gap)
       addTaperedHairStrand(
         hairGroup,
         [
-          [0.03, 0.42, -0.05],
-          [0.09, 0.495, -0.11],
-          [0.16, 0.485, -0.19],
+          snapToCap(0.03, 0.345, -0.05, 0.002, 1.04, 0.94),
+          snapToCap(0.065, 0.34, -0.11, 0.024, 1.04, 0.94),
+          snapToCap(0.115, 0.315, -0.175, 0.032, 1.04, 0.94),
         ],
-        0.055,
-        0.024,
+        0.044,
+        0.022,
         hairHighlightMat,
-        1.05,
-        0.95,
+        1.04,
+        0.94,
       );
 
       // 8-9. Layered back nape locks
@@ -1177,149 +1259,133 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         addTaperedHairStrand(
           hairGroup,
           [
-            [side * 0.14, 0.36, -0.2],
-            [side * 0.15, 0.23, -0.375],
-            [side * 0.1, 0.105, -0.365],
+            snapToCap(side * 0.13, 0.285, -0.19, 0.008, 1.08, 0.92),
+            snapToCap(side * 0.14, 0.175, -0.33, 0.008, 1.08, 0.92),
+            snapToCap(side * 0.095, 0.075, -0.345, 0.008, 1.08, 0.92),
           ],
-          0.094,
-          0.048,
+          0.072,
+          0.04,
           hairShadeMat,
-          1.12,
+          1.08,
           0.92,
         );
       }
     } else {
-      // Kiro: zero protruding helmet dome! 10 thick multi-layered curved 3D locks with lifted bangs above brows
-      const tuckedCore = new THREE.Mesh(
-        new THREE.SphereGeometry(0.418, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.36),
-        hairShadeMat,
-      );
-      tuckedCore.position.y = 0.135;
-      tuckedCore.scale.set(1.04, 0.94, 1.02);
-      tuckedCore.rotation.x = -0.24;
-      hairGroup.add(tuckedCore);
+      // Kiro: flush 1.03 cap + 10 thick curved 3D locks snapped strictly to skull cap (zero levitation)
+      hairGroup.add(createFittedHairCap(-0.26, baseCapTheta, hairShadeMat));
 
       const kiroLocks: Array<{ pts: Array<[number, number, number]>; r0: number; r1: number; mat: THREE.Material }> = [
-        // 3 lifted thick swept front bangs strictly above Kiro's sharp brows (y >= 0.225)
+        // 3 lifted swept front bangs strictly above sharp brows
         {
           pts: [
-            [-0.04, 0.43, 0.1],
-            [-0.09, 0.365, 0.285],
-            [-0.17, 0.235, 0.355],
+            snapToCap(-0.04, 0.345, 0.095, 0.008, 1.06, 0.92),
+            snapToCap(-0.085, 0.295, 0.245, 0.014, 1.06, 0.92),
+            snapToCap(-0.155, 0.205, 0.305, 0.02, 1.06, 0.92),
           ],
-          r0: 0.092,
-          r1: 0.036,
+          r0: 0.07,
+          r1: 0.032,
           mat: hairMat,
         },
         {
           pts: [
-            [0.04, 0.445, 0.11],
-            [0.02, 0.37, 0.3],
-            [0.05, 0.23, 0.37],
+            snapToCap(0.035, 0.35, 0.1, 0.01, 1.06, 0.92),
+            snapToCap(0.02, 0.295, 0.255, 0.016, 1.06, 0.92),
+            snapToCap(0.045, 0.2, 0.32, 0.022, 1.06, 0.92),
           ],
-          r0: 0.096,
-          r1: 0.038,
+          r0: 0.074,
+          r1: 0.032,
           mat: hairHighlightMat,
         },
         {
           pts: [
-            [0.14, 0.42, 0.09],
-            [0.18, 0.345, 0.275],
-            [0.24, 0.23, 0.32],
+            snapToCap(0.135, 0.335, 0.08, 0.008, 1.06, 0.92),
+            snapToCap(0.17, 0.28, 0.24, 0.014, 1.06, 0.92),
+            snapToCap(0.22, 0.205, 0.275, 0.018, 1.06, 0.92),
           ],
-          r0: 0.088,
-          r1: 0.036,
+          r0: 0.068,
+          r1: 0.03,
           mat: hairMat,
         },
         // 2 dramatic side-temple sweeping locks
         {
           pts: [
-            [-0.22, 0.39, 0.04],
-            [-0.355, 0.28, 0.11],
-            [-0.375, 0.11, 0.12],
+            snapToCap(-0.215, 0.31, 0.035, 0.008, 1.06, 0.92),
+            snapToCap(-0.34, 0.22, 0.085, 0.012, 1.06, 0.92),
+            snapToCap(-0.355, 0.085, 0.095, 0.014, 1.06, 0.92),
           ],
-          r0: 0.088,
-          r1: 0.038,
+          r0: 0.068,
+          r1: 0.032,
           mat: hairShadeMat,
         },
         {
           pts: [
-            [0.22, 0.39, 0.04],
-            [0.355, 0.28, 0.11],
-            [0.375, 0.11, 0.12],
+            snapToCap(0.215, 0.31, 0.035, 0.008, 1.06, 0.92),
+            snapToCap(0.34, 0.22, 0.085, 0.012, 1.06, 0.92),
+            snapToCap(0.355, 0.085, 0.095, 0.014, 1.06, 0.92),
           ],
-          r0: 0.088,
-          r1: 0.038,
+          r0: 0.068,
+          r1: 0.032,
           mat: hairShadeMat,
         },
-        // 3 swept upper-crown sculpted locks
+        // 3 swept upper-crown sculpted locks hugging 1.03 cap
         {
           pts: [
-            [-0.12, 0.435, -0.02],
-            [-0.19, 0.465, -0.17],
-            [-0.24, 0.36, -0.34],
+            snapToCap(-0.115, 0.345, -0.02, 0.01, 1.06, 0.92),
+            snapToCap(-0.175, 0.31, -0.155, 0.012, 1.06, 0.92),
+            snapToCap(-0.22, 0.22, -0.295, 0.01, 1.06, 0.92),
           ],
-          r0: 0.098,
-          r1: 0.044,
+          r0: 0.074,
+          r1: 0.038,
           mat: hairMat,
         },
         {
           pts: [
-            [0.01, 0.46, -0.02],
-            [0.02, 0.495, -0.18],
-            [0.01, 0.36, -0.37],
+            snapToCap(0.01, 0.36, -0.02, 0.012, 1.06, 0.92),
+            snapToCap(0.02, 0.325, -0.16, 0.014, 1.06, 0.92),
+            snapToCap(0.01, 0.23, -0.32, 0.01, 1.06, 0.92),
           ],
-          r0: 0.104,
-          r1: 0.046,
+          r0: 0.078,
+          r1: 0.04,
           mat: hairHighlightMat,
         },
         {
           pts: [
-            [0.13, 0.435, -0.02],
-            [0.2, 0.465, -0.17],
-            [0.24, 0.36, -0.34],
+            snapToCap(0.125, 0.345, -0.02, 0.01, 1.06, 0.92),
+            snapToCap(0.185, 0.31, -0.155, 0.012, 1.06, 0.92),
+            snapToCap(0.22, 0.22, -0.295, 0.01, 1.06, 0.92),
           ],
-          r0: 0.098,
-          r1: 0.044,
+          r0: 0.074,
+          r1: 0.038,
           mat: hairMat,
         },
         // 2 full layered back nape locks
         {
           pts: [
-            [-0.13, 0.34, -0.24],
-            [-0.15, 0.21, -0.39],
-            [-0.11, 0.09, -0.38],
+            snapToCap(-0.125, 0.265, -0.22, 0.008, 1.06, 0.92),
+            snapToCap(-0.14, 0.16, -0.34, 0.008, 1.06, 0.92),
+            snapToCap(-0.1, 0.065, -0.345, 0.008, 1.06, 0.92),
           ],
-          r0: 0.098,
-          r1: 0.046,
+          r0: 0.074,
+          r1: 0.04,
           mat: hairShadeMat,
         },
         {
           pts: [
-            [0.13, 0.34, -0.24],
-            [0.15, 0.21, -0.39],
-            [0.11, 0.09, -0.38],
+            snapToCap(0.125, 0.265, -0.22, 0.008, 1.06, 0.92),
+            snapToCap(0.14, 0.16, -0.34, 0.008, 1.06, 0.92),
+            snapToCap(0.1, 0.065, -0.345, 0.008, 1.06, 0.92),
           ],
-          r0: 0.098,
-          r1: 0.046,
+          r0: 0.074,
+          r1: 0.04,
           mat: hairShadeMat,
         },
       ];
       for (const kl of kiroLocks) {
-        addTaperedHairStrand(hairGroup, kl.pts, kl.r0, kl.r1, kl.mat, 1.1, 0.9);
+        addTaperedHairStrand(hairGroup, kl.pts, kl.r0, kl.r1, kl.mat, 1.06, 0.92);
       }
     }
-  } else {
-    // Subtle scalp liner tucked safely under hats/helmets with base y >= 0.075 and polygonOffset -3
-    const hairMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.392, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.46),
-      hairShadeMat,
-    );
-    hairMesh.position.y = 0.075;
-    hairMesh.scale.set(1.04, 0.96, 1.02);
-    hairMesh.rotation.x = -0.24;
-    hairGroup.add(hairMesh);
   }
+  // When hasFullHat is true (closed helmets, hoods, caps, beanies), skip hair cap/strands completely so nothing clips or Z-fights through the helmet!
 
   // Signature starter outfits with +0.018..+0.024 surface clearance & polygonOffset to eliminate Z-fighting
   if (skin.id === 'yura_fat') {
@@ -1431,39 +1497,70 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       frontOverlays.push({ mesh: clip, zOffset: 0.024, yOffset: -0.14 });
     }
   } else if (isKiwiChar) {
-    // ALL Kiwi skins use contoured +0.025 outer armor/clothing shells attached directly to bellyMesh (zero clipping!)
+    // ALL Kiwi skins use contoured +0.015 outer clothing shells + matching athletic undershorts under a 20% shorter mini-skirt
+    const kiwiShortsColor =
+      skin.id === 'svyatik_astro'
+        ? 0x0f172a
+        : new THREE.Color(skin.secondaryColor).multiplyScalar(0.62).getHex();
+    const kiwiShortsMat = makeOverlayMat(
+      new THREE.MeshStandardMaterial({ color: kiwiShortsColor, roughness: 0.62 }),
+    );
+    const baseBriefs = new THREE.Mesh(
+      buildKiwiOverlayLathe(-0.365, -0.05, 0.009, false, false),
+      kiwiShortsMat,
+    );
+    bellyMesh.add(baseBriefs);
+
     const addKiwiFlaredSkirt = (
       mat: THREE.Material,
       topY: number,
       bottomY: number,
-      bottomR: number,
+      bottomTargetR: number,
     ) => {
       kiwiSkirtGroup = new THREE.Group();
       kiwiSkirtGroup.name = 'kiwiSkirt';
-      const topR = sampleKiwiProfileRadius(topY) + 0.026;
-      const midR = (topR + bottomR) * 0.52;
-      const midY = (topY + bottomY) * 0.5;
-      const skirtGeo = new THREE.LatheGeometry(
-        [
-          new THREE.Vector2(topR, topY),
-          new THREE.Vector2(midR, midY),
-          new THREE.Vector2(bottomR, bottomY),
-          new THREE.Vector2(Math.max(0.28, bottomR - 0.05), bottomY - 0.006),
-        ],
-        36,
-      );
-      // Add subtle smooth tailored pleat wave around mini-skirt hem (no separate spheres!)
-      const posAttr = skirtGeo.attributes.position;
-      for (let vi = 0; vi < posAttr.count; vi++) {
-        const vx = posAttr.getX(vi);
-        const vy = posAttr.getY(vi);
-        const vz = posAttr.getZ(vi);
-        const t = Math.max(0, Math.min(1, (topY - vy) / Math.max(0.05, topY - bottomY)));
-        const angle = Math.atan2(vz, vx);
-        const wave = 1 + Math.sin(angle * 10) * 0.045 * t;
-        posAttr.setXYZ(vi, vx * wave, vy, vz * wave);
+      const radialSegs = 60;
+      const heightSegs = 8;
+      const flareSpan = Math.max(0.055, bottomTargetR - 0.395);
+
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+
+      for (let yi = 0; yi <= heightSegs; yi++) {
+        const t = yi / heightSegs;
+        const y = topY + (bottomY - topY) * t;
+        for (let xi = 0; xi <= radialSegs; xi++) {
+          const u = xi / radialSegs;
+          const angle = u * Math.PI * 2;
+          const basePt = evalKiwiSurfacePoint(y, angle, 0.016);
+          const dirX = Math.sin(angle);
+          const dirZ = Math.cos(angle);
+          // Outward-only pleat waves (>= 0) so pleats NEVER dip into hips or undershorts
+          const pleat = (0.012 * Math.sin(angle * 10) + 0.012) * Math.sin(t * Math.PI * 0.5);
+          const flare = flareSpan * Math.pow(t, 0.82) + pleat;
+          positions.push(basePt.x + dirX * flare, y, basePt.z + dirZ * flare);
+          uvs.push(u, 1 - t);
+        }
       }
+
+      const stride = radialSegs + 1;
+      for (let yi = 0; yi < heightSegs; yi++) {
+        for (let xi = 0; xi < radialSegs; xi++) {
+          const a = yi * stride + xi;
+          const b = a + 1;
+          const c = (yi + 1) * stride + xi;
+          const d = c + 1;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+
+      const skirtGeo = new THREE.BufferGeometry();
+      skirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      skirtGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      skirtGeo.setIndex(indices);
       skirtGeo.computeVertexNormals();
+
       const skirtMesh = new THREE.Mesh(skirtGeo, mat);
       skirtMesh.castShadow = true;
       kiwiSkirtGroup.add(skirtMesh);
@@ -1471,58 +1568,56 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     };
 
     if (skin.id === 'svyatik_astro') {
-      // Base Kiwi: black cropped off-shoulder top (+0.025), dark undershorts base, bright-pink waist ribbon + sleek bow, fluffy dark-blue mini-skirt
+      // Base Kiwi: black cropped off-shoulder top (+0.015), bright-pink waist ribbon + bow, 20% shorter navy pleated mini-skirt
       const cropTopMesh = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.065, 0.355, 0.025, true, true),
+        buildKiwiOverlayLathe(0.065, 0.355, 0.015, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       cropTopMesh.castShadow = true;
       bellyMesh.add(cropTopMesh);
 
+      // Contoured off-shoulder neckline trim hugging the elliptical bust/clavicle curve cleanly
+      const collarCurvePts: THREE.Vector3[] = [];
+      for (let ci = 0; ci < 36; ci++) {
+        const ang = (ci / 36) * Math.PI * 2;
+        collarCurvePts.push(evalKiwiSurfacePoint(0.336, ang, 0.017));
+      }
       const offShoulderTrim = new THREE.Mesh(
-        new THREE.TorusGeometry(sampleKiwiProfileRadius(0.335) + 0.024, 0.024, 10, 28),
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(collarCurvePts, true), 36, 0.02, 8, true),
         makeOverlayMat(primaryMat.clone()),
       );
-      offShoulderTrim.rotation.x = Math.PI / 2;
-      offShoulderTrim.position.set(0, 0.335, 0);
       bellyMesh.add(offShoulderTrim);
 
-      // Dark navy-black base shorts shell on lower hips under skirt
-      const baseBriefs = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.355, -0.06, 0.022, false, false),
-        makeOverlayMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 })),
-      );
-      bellyMesh.add(baseBriefs);
-
-      // Bright-pink waist ribbon belt (+0.029) + smooth contoured front bow (no spheres)
+      // Bright-pink waist ribbon belt (+0.022) + sleek contoured front bow
       const ribbonBeltMat = makeOverlayMat(accentMat.clone());
       const pinkBelt = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.075, -0.008, 0.029, true, true),
+        buildKiwiOverlayLathe(-0.072, -0.008, 0.022, true, true),
         ribbonBeltMat,
       );
       bellyMesh.add(pinkBelt);
 
+      const bowAnchor = evalKiwiSurfacePoint(-0.04, 0, 0.028);
       const bowGroup = new THREE.Group();
-      bowGroup.position.set(0, -0.04, sampleKiwiProfileRadius(-0.04) + 0.036);
-      const bowKnot = new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.02, 6, 10), ribbonBeltMat);
+      bowGroup.position.copy(bowAnchor);
+      const bowKnot = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.018, 6, 10), ribbonBeltMat);
       bowKnot.rotation.z = Math.PI / 2;
-      const bowLoopL = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.015, 8, 16), ribbonBeltMat);
-      bowLoopL.position.set(-0.048, 0.008, 0);
+      const bowLoopL = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.013, 8, 16), ribbonBeltMat);
+      bowLoopL.position.set(-0.044, 0.006, 0);
       bowLoopL.scale.set(1.2, 0.78, 0.55);
       bowLoopL.rotation.z = 0.25;
       const bowLoopR = bowLoopL.clone();
-      bowLoopR.position.x = 0.048;
+      bowLoopR.position.x = 0.044;
       bowLoopR.rotation.z = -0.25;
-      const bowTailL = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.075, 6, 8), ribbonBeltMat);
-      bowTailL.position.set(-0.034, -0.058, 0.008);
+      const bowTailL = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.068, 6, 8), ribbonBeltMat);
+      bowTailL.position.set(-0.03, -0.052, 0.006);
       bowTailL.rotation.z = -0.34;
       const bowTailR = bowTailL.clone();
-      bowTailR.position.x = 0.034;
+      bowTailR.position.x = 0.03;
       bowTailR.rotation.z = 0.34;
       bowGroup.add(bowKnot, bowLoopL, bowLoopR, bowTailL, bowTailR);
       bellyMesh.add(bowGroup);
 
-      // Fluffy dark-blue mini-skirt
+      // Dark-blue pleated mini-skirt (20% shorter: -0.055 to -0.231, height 0.176 vs 0.220)
       const skirtMat = makeOverlayMat(
         new THREE.MeshStandardMaterial({
           color: skin.secondaryColor,
@@ -1531,18 +1626,19 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
           side: THREE.DoubleSide,
         }),
       );
-      addKiwiFlaredSkirt(skirtMat, -0.055, -0.275, 0.515);
+      addKiwiFlaredSkirt(skirtMat, -0.055, -0.231, 0.468);
 
       // Delicate silver star necklace resting outside cropped top collarbone
       const silverMat = makeOverlayMat(
         new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.85, roughness: 0.2 }),
       );
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), silverMat);
-      star.position.set(0, 0.265, sampleKiwiProfileRadius(0.265) + 0.036);
+      const starAnchor = evalKiwiSurfacePoint(0.26, 0, 0.024);
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), silverMat);
+      star.position.copy(starAnchor);
       star.scale.set(1, 1, 0.32);
       bellyMesh.add(star);
     } else if (skin.id === 'svyatik_sunguardian') {
-      // Sun Guardian: sculpted golden cuirass armor hugging Kiwi's exact torso curvature (+0.025 clearance, zero body poke-through!)
+      // Sun Guardian: sculpted golden cuirass hugging Kiwi's slim hourglass silhouette (+0.015 clearance)
       const sunArmorMat = makeOverlayMat(
         new THREE.MeshStandardMaterial({
           color: 0xfbbf24,
@@ -1553,12 +1649,12 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         }),
       );
       const cuirass = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.03, 0.375, 0.025, true, true),
+        buildKiwiOverlayLathe(-0.03, 0.375, 0.015, true, true),
         sunArmorMat,
       );
       cuirass.castShadow = true;
       const waistGirdle = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.095, -0.02, 0.032, true, true),
+        buildKiwiOverlayLathe(-0.088, -0.02, 0.023, true, true),
         makeOverlayMat(secondaryMat.clone()),
       );
       bellyMesh.add(cuirass, waistGirdle);
@@ -1571,14 +1667,14 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
           side: THREE.DoubleSide,
         }),
       );
-      addKiwiFlaredSkirt(tassetMat, -0.075, -0.275, 0.51);
+      addKiwiFlaredSkirt(tassetMat, -0.068, -0.23, 0.464);
     } else if (skin.id === 'svyatik_shaman') {
       const tunic = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.01, 0.37, 0.025, true, true),
+        buildKiwiOverlayLathe(0.01, 0.37, 0.015, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const tribalBelt = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.085, 0.005, 0.03, true, true),
+        buildKiwiOverlayLathe(-0.082, 0.005, 0.022, true, true),
         makeOverlayMat(accentMat.clone()),
       );
       bellyMesh.add(tunic, tribalBelt);
@@ -1590,17 +1686,17 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
             side: THREE.DoubleSide,
           }),
         ),
-        -0.065,
-        -0.27,
-        0.505,
+        -0.062,
+        -0.228,
+        0.464,
       );
     } else if (skin.id === 'svyatik_pirate') {
       const corset = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.02, 0.37, 0.025, true, true),
+        buildKiwiOverlayLathe(-0.02, 0.37, 0.015, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const goldBelt = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.095, -0.015, 0.03, true, true),
+        buildKiwiOverlayLathe(-0.09, -0.015, 0.022, true, true),
         makeOverlayMat(accentMat.clone()),
       );
       bellyMesh.add(corset, goldBelt);
@@ -1612,17 +1708,17 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
             side: THREE.DoubleSide,
           }),
         ),
-        -0.075,
-        -0.275,
-        0.51,
+        -0.068,
+        -0.232,
+        0.466,
       );
     } else if (skin.id === 'svyatik_dj') {
       const jacket = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.04, 0.375, 0.025, true, true),
+        buildKiwiOverlayLathe(0.04, 0.375, 0.015, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const eqBelt = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.075, 0.0, 0.029, true, true),
+        buildKiwiOverlayLathe(-0.072, 0.0, 0.022, true, true),
         makeOverlayMat(accentMat.clone()),
       );
       bellyMesh.add(jacket, eqBelt);
@@ -1635,17 +1731,17 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
           }),
         ),
         -0.055,
-        -0.265,
-        0.505,
+        -0.223,
+        0.464,
       );
     } else {
-      // svyatik_alien & any future Kiwi skin: contoured bio-suit chestplate + glowing waist belt + flared cyber-skirt (+0.025)
+      // svyatik_alien & any future Kiwi skin: contoured bio-suit chestplate + glowing waist belt + shortened cyber-skirt (+0.015)
       const bioArmor = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.0, 0.38, 0.025, true, true),
+        buildKiwiOverlayLathe(0.0, 0.38, 0.015, true, true),
         makeOverlayMat(secondaryMat.clone()),
       );
       const neonBelt = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.08, -0.005, 0.03, true, true),
+        buildKiwiOverlayLathe(-0.075, -0.005, 0.022, true, true),
         makeOverlayMat(accentMat.clone()),
       );
       bellyMesh.add(bioArmor, neonBelt);
@@ -1658,9 +1754,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
             side: THREE.DoubleSide,
           }),
         ),
-        -0.06,
-        -0.265,
-        0.5,
+        -0.058,
+        -0.224,
+        0.462,
       );
     }
   }
@@ -1685,10 +1781,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   // Wearable Quest Cosmetics mount anchors (elevated clearance above hair/headphones)
   const cosmeticHatGroup = new THREE.Group();
   cosmeticHatGroup.name = 'cosmeticHatGroup';
-  const hatLiftY =
-    skin.accessory === 'headphones' || charId === 'sanya' || charId === 'ilya' || isKiwi
-      ? 0.1
-      : 0.06;
+  const hatLiftY = skin.accessory === 'headphones' ? 0.08 : 0.055;
   cosmeticHatGroup.position.set(0, headCenterY + hatLiftY, 0);
   head.add(cosmeticHatGroup);
 
@@ -1697,11 +1790,11 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   torso.add(cosmeticBackGroup);
 
   // ===== LEFT & RIGHT ARM PIVOTS (origin strictly outside torso sides) =====
-  const armGeo = new THREE.CapsuleGeometry(0.115, 0.3, 6, 14);
-  const cuffGeo = new THREE.TorusGeometry(0.122, 0.032, 8, 18);
+  const armGeo = new THREE.CapsuleGeometry(isKiwi ? 0.098 : 0.115, 0.3, 6, 14);
+  const cuffGeo = new THREE.TorusGeometry(isKiwi ? 0.104 : 0.122, 0.03, 8, 18);
   cuffGeo.rotateX(Math.PI / 2);
-  const handGeo = new THREE.SphereGeometry(0.128, 14, 12);
-  const thumbGeo = new THREE.SphereGeometry(0.05, 10, 8);
+  const handGeo = new THREE.SphereGeometry(isKiwi ? 0.11 : 0.128, 14, 12);
+  const thumbGeo = new THREE.SphereGeometry(isKiwi ? 0.044 : 0.05, 10, 8);
   const handMeshes: THREE.Mesh[] = [];
   const isShortSleeve = skin.id === 'yura_fat' || skin.id === 'yura_sport';
 
@@ -1710,11 +1803,11 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const buildArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.name = side === -1 ? 'leftArm' : 'rightArm';
-    pivot.position.set(side * (isKiwi ? 0.49 : 0.52), 0.24, 0);
+    pivot.position.set(side * (isKiwi ? 0.43 : 0.52), 0.24, 0);
 
     // Rounded shoulder cap smoothly bridged into torso (bare shoulder + off-shoulder sleeve for Kiwi base)
     const shoulder = new THREE.Mesh(
-      new THREE.SphereGeometry(isKiwi ? 0.128 : 0.14, 14, 12),
+      new THREE.SphereGeometry(isKiwi ? 0.112 : 0.14, 14, 12),
       isOffShoulderKiwi ? skinMat : primaryMat,
     );
     shoulder.castShadow = true;
@@ -1733,15 +1826,15 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       pivot.add(sleeve, forearm);
     } else if (isOffShoulderKiwi) {
       const offCuff = new THREE.Mesh(
-        new THREE.TorusGeometry(0.122, 0.028, 8, 16),
+        new THREE.TorusGeometry(0.106, 0.026, 8, 16),
         makeOverlayMat(primaryMat.clone()),
       );
       offCuff.rotation.x = Math.PI / 2;
       offCuff.position.y = -0.085;
-      const sleeveArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.112, 0.22, 6, 12), primaryMat);
+      const sleeveArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.096, 0.22, 6, 12), primaryMat);
       sleeveArm.position.y = -0.21;
       sleeveArm.castShadow = true;
-      sleeveArm.add(makeOutlineShell(new THREE.CapsuleGeometry(0.112, 0.22, 6, 12), 1.055));
+      sleeveArm.add(makeOutlineShell(new THREE.CapsuleGeometry(0.096, 0.22, 6, 12), 1.055));
       const cuff = new THREE.Mesh(cuffGeo, accentMat);
       cuff.position.y = -0.35;
       pivot.add(offCuff, sleeveArm, cuff);
@@ -1762,7 +1855,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     hand.add(makeOutlineShell(handGeo, 1.055));
 
     const thumb = new THREE.Mesh(thumbGeo, skinMat);
-    thumb.position.set(-side * 0.09, -0.41, 0.06);
+    thumb.position.set(-side * (isKiwi ? 0.078 : 0.09), -0.41, 0.055);
 
     handMeshes.push(hand, thumb);
     pivot.add(shoulder, hand, thumb);
@@ -1775,9 +1868,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
   // ===== LEFT & RIGHT LEG PIVOTS (origin at hip sockets) =====
   const isShorts = skin.id === 'yura_fat' || skin.id === 'yura_sport';
-  const isSkirtKiwi = skin.id === 'svyatik_astro';
+  const isSkirtKiwi = isKiwi;
   const legGeo = isKiwi
-    ? new THREE.CylinderGeometry(0.145, 0.185, 0.38, 14)
+    ? new THREE.CylinderGeometry(0.128, 0.16, 0.38, 14)
     : new THREE.CapsuleGeometry(0.145, 0.26, 6, 14);
   const shoeUpperGeo = new THREE.CapsuleGeometry(0.155, 0.14, 6, 14);
   shoeUpperGeo.rotateX(Math.PI / 2);
@@ -1787,14 +1880,20 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const defaultShoeMeshes: THREE.Mesh[] = [];
   const shoeCosmeticGroups: THREE.Group[] = [];
 
+  const kiwiLegShortsColor =
+    skin.id === 'svyatik_astro'
+      ? 0x0f172a
+      : new THREE.Color(skin.secondaryColor).multiplyScalar(0.62).getHex();
+
   const buildLeg = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.name = side === -1 ? 'leftLeg' : 'rightLeg';
-    pivot.position.set(side * 0.22, 0.56, 0);
+    pivot.position.set(side * (isKiwi ? 0.17 : 0.22), 0.56, 0);
 
-    // Rounded hip cap so leg swing reveals zero gaps (dark undershorts under Kiwi's mini-skirt)
-    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), secondaryMat);
-    hipCap.position.y = -0.02;
+    // Rounded hip cap so leg swing reveals zero gaps (matches athletic undershorts under all Kiwi mini-skirts)
+    const hipCapMat = isSkirtKiwi ? makeMat(kiwiLegShortsColor, 0.62, 0.04) : secondaryMat;
+    const hipCap = new THREE.Mesh(new THREE.SphereGeometry(isKiwi ? 0.136 : 0.15, 14, 10), hipCapMat);
+    hipCap.position.y = isSkirtKiwi ? 0.095 : -0.02;
 
     if (isShorts) {
       const shortGeo = new THREE.CylinderGeometry(0.158, 0.165, 0.19, 12);
@@ -1807,33 +1906,35 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       shinMesh.castShadow = true;
       pivot.add(shortMesh, shinMesh);
     } else if (isSkirtKiwi) {
-      // Dark undershorts + bare thigh/knee above tall high-top sneakers
+      // Snug matching athletic shorts tucked seamlessly into pelvis briefs + slim bare thigh/knee + tall high-top sneakers
       const underShort = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.155, 0.162, 0.15, 14),
-        makeMat(0x0f172a, 0.65, 0.04),
+        new THREE.CylinderGeometry(0.132, 0.138, 0.17, 16),
+        hipCapMat,
       );
-      underShort.position.y = -0.075;
-      const bareLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.102, 0.14, 6, 12), skinMat);
-      bareLeg.position.y = -0.17;
+      underShort.position.y = 0.02;
+      const bareLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.16, 6, 12), skinMat);
+      bareLeg.position.y = -0.095;
       bareLeg.castShadow = true;
+      const shaftMat =
+        skin.id === 'svyatik_astro' ? makeMat(0x1e293b, 0.42, 0.08) : secondaryMat;
       const sneakerShaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.132, 0.148, 0.22, 14),
-        makeMat(0x1e293b, 0.42, 0.08),
+        new THREE.CylinderGeometry(0.122, 0.138, 0.21, 14),
+        shaftMat,
       );
-      sneakerShaft.position.y = -0.285;
+      sneakerShaft.position.y = -0.28;
       sneakerShaft.castShadow = true;
       const sneakerCollarTrim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.136, 0.022, 8, 16),
+        new THREE.TorusGeometry(0.126, 0.02, 8, 16),
         makeOverlayMat(accentMat.clone()),
       );
       sneakerCollarTrim.rotation.x = Math.PI / 2;
-      sneakerCollarTrim.position.y = -0.195;
+      sneakerCollarTrim.position.y = -0.19;
       const sneakerTongue = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.14, 0.04),
+        new THREE.BoxGeometry(0.105, 0.135, 0.04),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
       );
-      sneakerTongue.position.set(0, -0.26, 0.13);
-      pivot.add(underShort, bareLeg, sneakerShaft, sneakerCollarTrim, sneakerTongue);
+      sneakerTongue.position.set(0, -0.255, 0.12);
+      pivot.add(hipCap, underShort, bareLeg, sneakerShaft, sneakerCollarTrim, sneakerTongue);
     } else {
       const leg = new THREE.Mesh(legGeo, secondaryMat);
       leg.position.y = -0.21;
@@ -2009,7 +2110,13 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   );
   fxGodCrownRing.rotation.x = Math.PI / 2;
   fxGodCrownRing.position.y = 2.15;
-  fxGodHalo.add(fxGodShield, fxGodRing, fxGodCrownRing);
+  const fxGodAuraRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.8, 0.09, 10, 44),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.52, depthWrite: false }),
+  );
+  fxGodAuraRing.rotation.x = Math.PI / 2;
+  fxGodAuraRing.position.y = 0.42;
+  fxGodHalo.add(fxGodShield, fxGodRing, fxGodCrownRing, fxGodAuraRing);
   fxGodHalo.visible = false;
   abilityFxGroup.add(fxGodHalo);
 
@@ -2107,12 +2214,34 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   fxSunBeams.visible = false;
   abilityFxGroup.add(fxSunBeams);
 
-  const fxFeastGlow = new THREE.Mesh(
-    new THREE.TorusGeometry(1.12, 0.065, 8, 28),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85, depthWrite: false }),
+  const fxFeastGlow = new THREE.Group();
+  const fxFeastRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.065, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.88, depthWrite: false }),
   );
-  fxFeastGlow.rotation.x = Math.PI / 2;
-  fxFeastGlow.position.y = 0.65;
+  fxFeastRing.rotation.x = Math.PI / 2;
+  fxFeastRing.position.y = 0.65;
+  const fxFeastBarrierSphere = new THREE.Mesh(
+    new THREE.SphereGeometry(1.75, 22, 16),
+    new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.68,
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.14,
+      metalness: 0.35,
+      depthWrite: false,
+    }),
+  );
+  fxFeastBarrierSphere.position.y = 1.08;
+  const fxFeastBarrierRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.74, 0.075, 10, 36),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.85, depthWrite: false }),
+  );
+  fxFeastBarrierRing.rotation.x = Math.PI / 2;
+  fxFeastBarrierRing.position.y = 0.25;
+  fxFeastGlow.add(fxFeastRing, fxFeastBarrierSphere, fxFeastBarrierRing);
   fxFeastGlow.visible = false;
   abilityFxGroup.add(fxFeastGlow);
 
@@ -2219,25 +2348,66 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
   const applyWeight = (weight: number) => {
     const stats = computePlayerStats(weight);
+    const visualWeight = Math.min(400, Math.max(40, weight));
+
+    if (isKiwiChar) {
+      // Kiwi stays slim and hourglass-shaped up to 60 kg (lobby / preview / match start),
+      // expanding dynamically in waist & belly only as weight increases above 60 kg in match.
+      const gainNorm = Math.max(0, (visualWeight - 60) / 100);
+      const kiwiScaleX = 1.0 + gainNorm * 0.62;
+      const kiwiScaleY = 1.0 + Math.min(0.16, gainNorm * 0.05);
+      const kiwiScaleZ = 1.0 + gainNorm * 0.74;
+      currentBelly = 0.86 + gainNorm * 0.62;
+      currentLimb = 0.9 + Math.min(1.75, gainNorm * 0.36);
+
+      bellyMesh.scale.set(kiwiScaleX, kiwiScaleY, kiwiScaleZ);
+      bellyMesh.position.z = 0.02 + gainNorm * 0.14;
+
+      leftCheek.scale.set(
+        (0.84 + gainNorm * 0.36) * 1.1,
+        (0.84 + gainNorm * 0.36) * 0.85,
+        (0.84 + gainNorm * 0.36) * 0.75,
+      );
+      rightCheek.scale.copy(leftCheek.scale);
+
+      const shoulderTorsoX = 0.32 * kiwiScaleX;
+      const shoulderRadius = 0.112 * currentLimb;
+      const armX = shoulderTorsoX + shoulderRadius + 0.008 * currentLimb;
+      leftArm.position.x = -armX;
+      rightArm.position.x = armX;
+      leftArm.scale.set(currentLimb, 1, currentLimb);
+      rightArm.scale.set(currentLimb, 1, currentLimb);
+
+      const pauldronScale = Math.min(1.45, 0.82 + gainNorm * 0.16);
+      for (const anchor of pauldronAnchors) {
+        anchor.mesh.position.x = anchor.side * (armX + 0.008);
+        anchor.mesh.scale.setScalar(pauldronScale);
+      }
+
+      leftLeg.scale.set(currentLimb, 1, currentLimb);
+      rightLeg.scale.set(currentLimb, 1, currentLimb);
+      leftLeg.position.x = -(0.17 + Math.max(0, currentLimb - 0.9) * 0.12);
+      rightLeg.position.x = 0.17 + Math.max(0, currentLimb - 0.9) * 0.12;
+
+      shadowDisc.scale.setScalar(0.76 + gainNorm * 0.42);
+      const bellyBackZ = bellyMesh.position.z - 0.255 * kiwiScaleZ;
+      cosmeticBackGroup.position.z = Math.min(0, bellyBackZ + 0.26);
+      return;
+    }
+
     currentBelly = stats.bellyScale;
     currentLimb = stats.limbScale;
 
-    if (isKiwiChar) {
-      // Smooth continuous LatheGeometry torso: attached clothing, belts & skirts scale natively with bellyMesh
-      bellyMesh.scale.set(currentBelly * 0.94, 1.04, currentBelly * 1.03);
-      bellyMesh.position.z = 0.02 + (currentBelly - 0.85) * 0.15;
-    } else {
-      bellyMesh.scale.set(currentBelly * 0.98, 1.06, currentBelly * 1.04);
-      bellyMesh.position.z = 0.02 + (currentBelly - 0.85) * 0.14;
+    bellyMesh.scale.set(currentBelly * 0.98, 1.06, currentBelly * 1.04);
+    bellyMesh.position.z = 0.02 + (currentBelly - 0.85) * 0.14;
 
-      // Smooth hip cap matches belly width so thigh pivots remain flush at any mass
-      pelvisMesh.scale.set(Math.max(1, currentBelly * 0.96), 1, Math.max(1, currentBelly * 0.98));
-      pelvisMesh.position.z = bellyMesh.position.z * 0.72;
-    }
+    // Smooth hip cap matches belly width so thigh pivots remain flush at any mass
+    pelvisMesh.scale.set(Math.max(1, currentBelly * 0.96), 1, Math.max(1, currentBelly * 0.98));
+    pelvisMesh.position.z = bellyMesh.position.z * 0.72;
 
     const beltSliceRatio = 0.97;
-    const bellyWidthRatio = isKiwiChar ? 0.94 : 0.98;
-    const bellyDepthRatio = isKiwiChar ? 1.03 : 1.04;
+    const bellyWidthRatio = 0.98;
+    const bellyDepthRatio = 1.04;
     beltMesh.scale.set(
       currentBelly * bellyWidthRatio * beltSliceRatio,
       1.0,
@@ -2249,21 +2419,20 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     buckleInner.position.z = buckleFrame.position.z + 0.008;
 
     // Keep all chest clothing/armor overlays strictly outside curved front belly & chest surface (+zOffset)
-    const bellyRadiusY = BASE_BELLY_R * (isKiwiChar ? 1.04 : 1.06);
-    const bellyRadiusZ = (isKiwiChar ? 0.42 : BASE_BELLY_R) * currentBelly * bellyDepthRatio;
+    const bellyRadiusY = BASE_BELLY_R * 1.06;
+    const bellyRadiusZ = BASE_BELLY_R * currentBelly * bellyDepthRatio;
     for (const fo of frontOverlays) {
       const dy = (fo.yOffset ?? 0.15) - 0.02;
       const slice = Math.sqrt(Math.max(0.22, 1 - Math.min(0.84, (dy * dy) / (bellyRadiusY * bellyRadiusY))));
-      const chestClearance = isKiwiChar && dy > 0.03 ? 0.026 : 0;
-      fo.mesh.position.z = bellyMesh.position.z + bellyRadiusZ * slice + fo.zOffset + chestClearance;
+      fo.mesh.position.z = bellyMesh.position.z + bellyRadiusZ * slice + fo.zOffset;
     }
 
     leftCheek.scale.set(stats.cheekScale * 1.1, stats.cheekScale * 0.85, stats.cheekScale * 0.75);
     rightCheek.scale.set(stats.cheekScale * 1.1, stats.cheekScale * 0.85, stats.cheekScale * 0.75);
 
     // Mount shoulders strictly outside torso sides with visible clearance gap at any weight
-    const bellyRadiusX = (isKiwiChar ? 0.42 : BASE_BELLY_R) * bellyWidthRatio * currentBelly;
-    const shoulderRadius = (isKiwi ? 0.128 : 0.14) * currentLimb;
+    const bellyRadiusX = BASE_BELLY_R * bellyWidthRatio * currentBelly;
+    const shoulderRadius = 0.14 * currentLimb;
     const armX = bellyRadiusX + shoulderRadius + 0.024 * currentLimb;
     leftArm.position.x = -armX;
     rightArm.position.x = armX;
@@ -2283,7 +2452,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
     shadowDisc.scale.setScalar(0.84 + (currentBelly - 0.8) * 0.42);
     const bellyBackZ = bellyMesh.position.z - bellyRadiusZ;
-    cosmeticBackGroup.position.z = Math.min(0, bellyBackZ + (isKiwi ? 0.34 : 0.38));
+    cosmeticBackGroup.position.z = Math.min(0, bellyBackZ + 0.38);
   };
 
   const playEmote = (id: EmoteAnimId, durationSec?: number) => {
@@ -2407,8 +2576,11 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       fxSunBeams.rotation.y += dt * 2.6;
     }
     if (fxFeastGlow.visible) {
-      fxFeastGlow.position.y = 0.4 + ((time * 1.2) % 1) * 1.4;
-      fxFeastGlow.scale.setScalar(1 + Math.sin(time * 8) * 0.08);
+      fxFeastGlow.rotation.y += dt * 2.2;
+      fxFeastRing.position.y = 0.4 + ((time * 1.2) % 1) * 1.4;
+      fxFeastRing.scale.setScalar(1 + Math.sin(time * 8) * 0.08);
+      const barrierPulse = 1 + Math.sin(time * 7) * 0.035;
+      fxFeastBarrierSphere.scale.setScalar(barrierPulse);
     }
     if (propellerSpinObj) {
       propellerSpinObj.rotation.y += dt * 11;
@@ -2933,7 +3105,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     }
   };
 
-  applyWeight(60);
+  applyWeight(isKiwiChar ? 48 : 60);
 
   return {
     root,
@@ -3987,12 +4159,12 @@ function addSkinAccessory(
         head.add(ray);
       }
 
-      // Flat bevelled Sun Crest medallion flush on sculpted golden cuirass (zero protruding chest spheres!)
-      const crestPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.028, 16), sunMat);
-      crestPlate.rotation.x = Math.PI / 2;
-      crestPlate.position.set(0, 0.205, 0.442);
+      // Flat bevelled Sun Crest medallion flush on sculpted golden cuirass (snug against Kiwi's slim chest)
+      const crestPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.024, 16), sunMat);
+      crestPlate.rotation.x = Math.PI / 2 - 0.1;
+      crestPlate.position.set(0, 0.195, 0.354);
       const crestGem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.056, 0),
+        new THREE.OctahedronGeometry(0.052, 0),
         makeOverlayMat(
           new THREE.MeshStandardMaterial({
             color: 0xfef08a,
@@ -4001,7 +4173,7 @@ function addSkinAccessory(
           }),
         ),
       );
-      crestGem.position.set(0, 0.205, 0.456);
+      crestGem.position.set(0, 0.195, 0.366);
       crestGem.scale.z = 0.32;
       bellyMesh.add(crestPlate, crestGem);
       addShoulderPauldrons(torso, primaryMat, sunMat, pauldronAnchors);

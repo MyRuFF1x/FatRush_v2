@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -24,10 +24,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CASE_ORDER,
   CHARACTER_ORDER,
   COSMETICS,
   DEFEAT_ANIMS,
   EMOTES,
+  LOOT_CASES,
   MAPS,
   MAP_ORDER,
   PETS,
@@ -41,6 +43,7 @@ import {
   formatKeyCodeLabel,
   getCosmeticQuestProgress,
   getEmoteDisplayKey,
+  getLootCaseOdds,
   getSkinAbilityDef,
   RARITY_COLORS,
 } from '../game/rules';
@@ -52,6 +55,7 @@ import {
   getSkinThumbnail,
 } from '../game/SkinThumbnails';
 import {
+  CaseId,
   CharacterId,
   CosmeticId,
   DefeatAnimId,
@@ -155,14 +159,41 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
     initialTab === 'shop' ? 'skins' : initialTab,
   );
   const [lockerSubTab, setLockerSubTab] = useState<
-    'skins' | 'cosmetics' | 'pets' | 'emotes' | 'end_anims' | 'trails'
+    'skins' | 'legendary_mechanics' | 'cosmetics' | 'pets' | 'emotes' | 'end_anims' | 'trails'
   >('skins');
-  const [shopSubTab, setShopSubTab] = useState<'skins' | 'pets' | 'emotes' | 'trails'>('skins');
+  const [shopSubTab, setShopSubTab] = useState<
+    'skins' | 'legendary_mechanics' | 'pets' | 'emotes' | 'trails'
+  >('skins');
   const [shopCharFilter, setShopCharFilter] = useState<CharacterId | 'all'>(
+    initialCharacterFilter ?? 'all',
+  );
+  const [legendaryCharFilter, setLegendaryCharFilter] = useState<CharacterId | 'all'>(
     initialCharacterFilter ?? 'all',
   );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [thumbsReady, setThumbsReady] = useState(false);
+
+  const legendaryAbilitySkins = useMemo(
+    () => SKINS.filter((s) => Boolean(s.abilityId)).sort((a, b) => b.price - a.price),
+    [],
+  );
+
+  const caseSkinOddsMap = useMemo(() => {
+    const map: Record<CaseId, Record<string, number>> = {
+      burger_box: {},
+      neon_case: {},
+      gold_safe: {},
+    };
+    for (const cid of CASE_ORDER) {
+      const odds = getLootCaseOdds(cid);
+      for (const entry of odds.entries) {
+        if (entry.rewardType === 'skin' && entry.itemId) {
+          map[cid][entry.itemId] = entry.chance;
+        }
+      }
+    }
+    return map;
+  }, []);
 
   const callbacksRef = useRef({
     onPreviewWalkModeChange,
@@ -671,6 +702,257 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
     );
   };
 
+  const formatCaseProb = (prob: number): string => {
+    const pct = prob * 100;
+    if (pct >= 10) return `${pct.toFixed(1)}%`;
+    return `${pct.toFixed(2)}%`;
+  };
+
+  const renderLegendaryMechanicsCatalog = () => {
+    const filteredSkins = legendaryAbilitySkins.filter(
+      (s) => legendaryCharFilter === 'all' || s.characterId === legendaryCharFilter,
+    );
+
+    const caseIcons: Record<CaseId, string> = {
+      burger_box: '📦',
+      neon_case: '🔮',
+      gold_safe: '👑',
+    };
+
+    return (
+      <div className="space-y-3.5" data-testid="legendary-mechanics-catalog">
+        <div className="bg-gradient-to-r from-amber-950/75 via-orange-950/60 to-amber-950/75 border border-amber-400/55 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold text-amber-100 text-center shadow">
+          {dict.shopLabels.legendaryCatalogSubtitle}
+        </div>
+
+        {/* Character Filter */}
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            data-testid="legendary-filter-all"
+            onClick={() => setLegendaryCharFilter('all')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wide border-2 cursor-pointer transition ${
+              legendaryCharFilter === 'all'
+                ? 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-yellow-100 text-slate-950 shadow'
+                : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            {dict.shopLabels.legendaryFilterAll}
+          </button>
+          {CHARACTER_ORDER.map((cid) => (
+            <button
+              key={cid}
+              type="button"
+              data-testid={`legendary-filter-${cid}`}
+              onClick={() => setLegendaryCharFilter(cid)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wide border-2 cursor-pointer transition ${
+                legendaryCharFilter === cid
+                  ? 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-yellow-100 text-slate-950 shadow'
+                  : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              {dict.charactersData[cid].name}
+            </button>
+          ))}
+        </div>
+
+        {/* Epic Cards List */}
+        <div className="space-y-3.5">
+          {filteredSkins.map((skin) => {
+            const ability = getSkinAbilityDef(skin.id);
+            if (!ability) return null;
+
+            const owned = save.unlockedSkins.includes(skin.id);
+            const equipped =
+              save.selectedCharacter === skin.characterId &&
+              save.selectedSkins[skin.characterId] === skin.id;
+            const isPreviewing = (previewSkinId || activeEquippedSkin) === skin.id;
+            const thumb = thumbsReady ? getSkinThumbnail(skin.id) : null;
+            const abilityMeta = dict.skinAbilities[ability.id];
+            const mechDetails = dict.shopLabels.legendaryMechanicsDetails[ability.id];
+
+            return (
+              <div
+                key={skin.id}
+                role="button"
+                tabIndex={0}
+                data-testid={`legendary-card-${skin.id}`}
+                onClick={() => onPreviewSkin(skin.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onPreviewSkin(skin.id);
+                  }
+                }}
+                className={`group relative rounded-2xl border-[3px] bg-gradient-to-br from-slate-900/95 via-amber-950/35 to-slate-950/95 p-3.5 sm:p-4 cursor-pointer transition-all duration-150 shadow-[0_8px_28px_rgba(245,158,11,0.18)] hover:shadow-[0_10px_32px_rgba(251,191,36,0.34)] ${
+                  equipped
+                    ? 'border-emerald-300 ring-2 ring-emerald-300/70'
+                    : isPreviewing
+                      ? 'border-yellow-200 ring-2 ring-amber-300/80'
+                      : 'border-amber-400/80 hover:border-yellow-300'
+                }`}
+              >
+                <div className="grid grid-cols-1 md:grid-cols-[175px_1fr_210px] gap-3.5 items-stretch">
+                  {/* Block 1: Portrait, Name, Price & Status */}
+                  <div className="flex flex-col items-center justify-between gap-2 bg-slate-950/75 border border-amber-400/35 rounded-xl p-2.5 text-center">
+                    <div className="flex items-center justify-between w-full gap-1">
+                      <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-200">
+                        {dict.charactersData[skin.characterId].name}
+                      </span>
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-gradient-to-r from-yellow-300 to-orange-500 text-slate-950 shadow">
+                        {dict.shopLabels.rarities[skin.rarity]}
+                      </span>
+                    </div>
+
+                    <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center">
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={dict.skinsNames[skin.id]}
+                          draggable={false}
+                          className="h-full w-auto object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.65)] transition-transform duration-200 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-full bg-white/15 animate-pulse" />
+                      )}
+                    </div>
+
+                    <div className="space-y-0.5 w-full">
+                      <div className="font-black text-sm sm:text-base text-white leading-tight">
+                        {dict.skinsNames[skin.id]}
+                      </div>
+                      <div className="inline-flex items-center justify-center gap-1 text-xs font-black text-amber-300 tabular-nums">
+                        <Coins className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{skin.price.toLocaleString('ru-RU')}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid={`legendary-action-${skin.id}`}
+                      onClick={(e) => handleSkinAction(e, skin, owned)}
+                      className={`w-full py-1.5 px-2.5 rounded-xl border-b-4 font-black text-xs uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition active:translate-y-0.5 ${
+                        equipped
+                          ? 'bg-gradient-to-b from-emerald-300 via-emerald-400 to-green-600 border-b-emerald-800 text-slate-950'
+                          : owned
+                            ? 'bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 border-b-blue-900 text-white hover:brightness-110'
+                            : 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-b-amber-800 text-slate-950 hover:brightness-105'
+                      }`}
+                    >
+                      {equipped ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          <span>{dict.shopLabels.selected}</span>
+                        </>
+                      ) : owned ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          <span>{dict.shopLabels.select}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Coins className="w-3.5 h-3.5 shrink-0" />
+                          <span>{dict.shopLabels.mechanicsBuyNowBtn}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Block 2: Detailed Mechanics & Timings */}
+                  <div className="flex flex-col justify-between gap-2.5 bg-slate-950/60 border border-white/10 rounded-xl p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xl leading-none">{ability.icon}</span>
+                        <span className="font-black text-sm sm:text-base text-amber-300 tracking-wide">
+                          {abilityMeta.name}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black uppercase tabular-nums">
+                          ⏳ {dict.shopLabels.mechanicsDurationPrefix}: {ability.durationSec}{' '}
+                          {dict.shopLabels.mechanicsSecUnit}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-black uppercase tabular-nums">
+                          ⚡ {dict.shopLabels.mechanicsCooldownPrefix}: {ability.cooldownSec}{' '}
+                          {dict.shopLabels.mechanicsSecUnit}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 flex-1">
+                      <div className="rounded-lg bg-amber-500/10 border border-amber-400/35 px-2.5 py-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-amber-300 mb-0.5">
+                          ⚡ {dict.shopLabels.mechanicsActiveTitle.replace('[F]', `[${abilityKeyLabel}]`)}
+                        </div>
+                        <p className="text-xs text-slate-100 leading-relaxed font-medium">
+                          {mechDetails.active}
+                        </p>
+                      </div>
+
+                      <div className="rounded-lg bg-cyan-500/10 border border-cyan-400/35 px-2.5 py-2">
+                        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300 mb-0.5">
+                          ✨ {dict.shopLabels.mechanicsPassiveTitle}
+                        </div>
+                        <p className="text-xs text-slate-100 leading-relaxed font-medium">
+                          {mechDetails.passive}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Block 3: Dynamic Chest Drop Chances */}
+                  <div className="flex flex-col justify-between gap-2 bg-slate-950/75 border border-purple-400/35 rounded-xl p-2.5">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-purple-200 text-center border-b border-white/10 pb-1.5">
+                      🎁 {dict.shopLabels.mechanicsDropChancesTitle}
+                    </div>
+                    <div className="space-y-1.5 flex-1 flex flex-col justify-center">
+                      {CASE_ORDER.map((caseId) => {
+                        const prob = caseSkinOddsMap[caseId][skin.id] ?? 0;
+                        const caseInfo = dict.casesModal.names[caseId];
+                        const caseDef = LOOT_CASES[caseId];
+                        return (
+                          <div
+                            key={caseId}
+                            className={`rounded-lg px-2.5 py-1.5 border flex items-center justify-between gap-2 ${
+                              prob > 0
+                                ? 'bg-slate-900/90 border-amber-400/35'
+                                : 'bg-slate-900/45 border-slate-800/80 opacity-70'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-slate-100 truncate flex items-center gap-1">
+                                <span>{caseIcons[caseId]}</span>
+                                <span className="truncate">{caseInfo.name}</span>
+                              </div>
+                              <div className="text-[9px] font-semibold text-amber-300/80 tabular-nums">
+                                {caseDef.price.toLocaleString('ru-RU')} 🪙
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-black tabular-nums shrink-0 ${
+                                prob > 0
+                                  ? caseId === 'gold_safe'
+                                    ? 'text-yellow-300'
+                                    : 'text-cyan-300'
+                                  : 'text-slate-400 text-[10px]'
+                              }`}
+                            >
+                              {prob > 0 ? formatCaseProb(prob) : dict.shopLabels.mechanicsNotInCase}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center lg:justify-end p-2.5 sm:p-5 lg:pr-6">
       {/* Positioned to the right on wide desktop so the live 3D fighter stands visibly on the left */}
@@ -800,16 +1082,17 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
         <div className="p-3.5 sm:p-5 overflow-y-auto flex-1 space-y-4">
           {tab === 'characters' && (
             <>
-              {/* Locker Sub-Tabs: Skins | Cosmetics | Pets | Emotes | End Anims | Trails */}
+              {/* Locker Sub-Tabs: Skins | Legendary Mechanics | Cosmetics | Pets | Emotes | End Anims | Trails */}
               <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                 {(
                   [
-                    { key: 'skins', label: dict.shopLabels.skinsSubTab, icon: <Sparkles className="w-3.5 h-3.5" /> },
-                    { key: 'cosmetics', label: dict.shopLabels.cosmeticsSubTab, icon: <Crown className="w-3.5 h-3.5" /> },
-                    { key: 'pets', label: dict.shopLabels.petsSubTab, icon: <Heart className="w-3.5 h-3.5" /> },
-                    { key: 'emotes', label: dict.shopLabels.emotesSubTab, icon: <Smile className="w-3.5 h-3.5" /> },
-                    { key: 'end_anims', label: dict.shopLabels.endAnimsSubTab, icon: <Trophy className="w-3.5 h-3.5" /> },
-                    { key: 'trails', label: dict.shopLabels.trailsSubTab, icon: <Footprints className="w-3.5 h-3.5" /> },
+                    { key: 'skins', label: dict.shopLabels.skinsSubTab, icon: <Sparkles className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'legendary_mechanics', label: dict.shopLabels.legendaryMechanicsTab, icon: null, goldHighlight: true },
+                    { key: 'cosmetics', label: dict.shopLabels.cosmeticsSubTab, icon: <Crown className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'pets', label: dict.shopLabels.petsSubTab, icon: <Heart className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'emotes', label: dict.shopLabels.emotesSubTab, icon: <Smile className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'end_anims', label: dict.shopLabels.endAnimsSubTab, icon: <Trophy className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'trails', label: dict.shopLabels.trailsSubTab, icon: <Footprints className="w-3.5 h-3.5" />, goldHighlight: false },
                   ] as const
                 ).map((sub) => (
                   <button
@@ -818,9 +1101,13 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
                     data-testid={`locker-subtab-${sub.key}`}
                     onClick={() => setLockerSubTab(sub.key)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wide border-2 cursor-pointer transition ${
-                      lockerSubTab === sub.key
-                        ? 'bg-sky-400 border-sky-200 text-slate-950 shadow'
-                        : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      sub.goldHighlight
+                        ? lockerSubTab === sub.key
+                          ? 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-yellow-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.65)]'
+                          : 'bg-gradient-to-b from-amber-500/25 to-orange-950/65 border-amber-400/80 text-amber-200 hover:brightness-115'
+                        : lockerSubTab === sub.key
+                          ? 'bg-sky-400 border-sky-200 text-slate-950 shadow'
+                          : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
                     }`}
                   >
                     {sub.icon}
@@ -828,6 +1115,8 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
                   </button>
                 ))}
               </div>
+
+              {lockerSubTab === 'legendary_mechanics' && renderLegendaryMechanicsCatalog()}
 
               {lockerSubTab === 'skins' && (
                 <>
@@ -1190,14 +1479,15 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
 
           {tab === 'skins' && (
             <>
-              {/* Shop Sub-Tabs: Skins | Pets | Dances & Emotes | Trails */}
+              {/* Shop Sub-Tabs: Skins | Legendary Mechanics | Pets | Dances & Emotes | Trails */}
               <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                 {(
                   [
-                    { key: 'skins', label: dict.shopLabels.skinsSubTab, icon: <Sparkles className="w-3.5 h-3.5" /> },
-                    { key: 'pets', label: dict.shopLabels.petsSubTab, icon: <Heart className="w-3.5 h-3.5" /> },
-                    { key: 'emotes', label: dict.shopLabels.dancesSubTab, icon: <Music className="w-3.5 h-3.5" /> },
-                    { key: 'trails', label: dict.shopLabels.trailsSubTab, icon: <Footprints className="w-3.5 h-3.5" /> },
+                    { key: 'skins', label: dict.shopLabels.skinsSubTab, icon: <Sparkles className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'legendary_mechanics', label: dict.shopLabels.legendaryMechanicsTab, icon: null, goldHighlight: true },
+                    { key: 'pets', label: dict.shopLabels.petsSubTab, icon: <Heart className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'emotes', label: dict.shopLabels.dancesSubTab, icon: <Music className="w-3.5 h-3.5" />, goldHighlight: false },
+                    { key: 'trails', label: dict.shopLabels.trailsSubTab, icon: <Footprints className="w-3.5 h-3.5" />, goldHighlight: false },
                   ] as const
                 ).map((sub) => (
                   <button
@@ -1206,9 +1496,13 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
                     data-testid={`shop-subtab-${sub.key}`}
                     onClick={() => setShopSubTab(sub.key)}
                     className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wide border-2 cursor-pointer transition ${
-                      shopSubTab === sub.key
-                        ? 'bg-sky-400 border-sky-200 text-slate-950 shadow'
-                        : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
+                      sub.goldHighlight
+                        ? shopSubTab === sub.key
+                          ? 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-yellow-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.65)]'
+                          : 'bg-gradient-to-b from-amber-500/25 to-orange-950/65 border-amber-400/80 text-amber-200 hover:brightness-115'
+                        : shopSubTab === sub.key
+                          ? 'bg-sky-400 border-sky-200 text-slate-950 shadow'
+                          : 'bg-slate-800/90 border-slate-700 text-slate-200 hover:bg-slate-700'
                     }`}
                   >
                     {sub.icon}
@@ -1216,6 +1510,8 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
                   </button>
                 ))}
               </div>
+
+              {shopSubTab === 'legendary_mechanics' && renderLegendaryMechanicsCatalog()}
 
               {shopSubTab === 'pets' && (
                 <div className="space-y-3">

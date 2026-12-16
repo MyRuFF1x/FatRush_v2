@@ -106,11 +106,18 @@ export function getSkinAbilityDef(skinId?: string | null): SkinAbilityDef | null
   return SKIN_ABILITIES[skin.abilityId] ?? null;
 }
 
-export function rollAlienSlimeMultiplier(rng: () => number = Math.random): 1.1 | 1.5 | 2.0 {
+export function rollAlienSlimeMultiplier(rng: () => number = Math.random): 1.5 | 2 | 5 | 10 {
   const r = rng();
-  if (r < 0.75) return 1.1;
-  if (r < 0.95) return 1.5;
-  return 2.0;
+  if (r < 0.70) return 1.5;
+  if (r < 0.95) return 2;
+  if (r < 0.999) return 5;
+  return 10;
+}
+
+export function rollDemonBatsMultiplier(rng: () => number = Math.random): 2 | 5 {
+  const r = rng();
+  if (r < 0.95) return 2;
+  return 5;
 }
 
 export interface MapDifficultyModifiers {
