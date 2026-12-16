@@ -35,7 +35,7 @@ import {
   update as rtdbUpdate,
 } from 'firebase/database';
 import { CLAN_CONSTANTS, PETS, SKINS, TRAILS } from './data';
-import { mergeSaveData, SaveSystem } from './SaveSystem';
+import { createDefaultSave, mergeSaveData, SaveSystem } from './SaveSystem';
 import {
   ADMIN_GOD_PROMO_CODE,
   ADMIN_GOD_PROMO_COINS,
@@ -63,20 +63,15 @@ import {
   TrailId,
 } from './types';
 
-const viteEnv =
-  ((import.meta as unknown as { env?: Record<string, string | undefined> })?.env) ?? {};
-
 const firebaseConfig = {
-  apiKey: viteEnv.VITE_FIREBASE_API_KEY || '',
-  authDomain: viteEnv.VITE_FIREBASE_AUTH_DOMAIN || '',
-  databaseURL:
-    viteEnv.VITE_FIREBASE_DATABASE_URL ||
-    'https://fatrush-default-rtdb.europe-west1.firebasedatabase.app',
-  projectId: viteEnv.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: viteEnv.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: viteEnv.VITE_FIREBASE_APP_ID || '',
-  measurementId: viteEnv.VITE_FIREBASE_MEASUREMENT_ID || '',
+  apiKey: 'AIzaSyDlumRUJMZpQ7kFGfjodw21k56oEabgdgU',
+  authDomain: 'fatrush.firebaseapp.com',
+  projectId: 'fatrush',
+  storageBucket: 'fatrush.firebasestorage.app',
+  messagingSenderId: '819128769882',
+  appId: '1:819128769882:web:20760b58cebbc7805f2763',
+  measurementId: 'G-R8NKW3FTMW',
+  databaseURL: 'https://fatrush-default-rtdb.europe-west1.firebasedatabase.app',
 };
 
 const CLOUD_SESSION_KEY = 'fat_rush_cloud_session_v1';
@@ -87,7 +82,7 @@ const LOCAL_CLANS_KEY = 'fat_rush_local_clans_v1';
 export const DEVICE_LOCK_STORAGE_KEY = 'fatrush_device_lock';
 
 const FIRESTORE_QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
-const AUTH_FIRESTORE_TIMEOUT_MS = 4000;
+const AUTH_FIRESTORE_TIMEOUT_MS = 10000;
 const LEADERBOARD_CACHE_TTL_MS = 60_000;
 const CLAN_SEARCH_CACHE_TTL_MS = 60_000;
 const FRIENDS_CACHE_TTL_MS = 45_000;
@@ -267,6 +262,7 @@ export function invalidateFriendsCache(nicknameLower?: string): void {
 }
 
 export function isFirebaseConfigured(): boolean {
+  if (typeof window === 'undefined') return false;
   return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 }
 
@@ -506,11 +502,21 @@ export function writeLocalDeviceLock(nickname: string): void {
   }
 }
 
+export function clearLocalDeviceLock(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DEVICE_LOCK_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export type AuthErrorCode =
   | 'INVALID_NICKNAME'
   | 'PASSWORD_TOO_SHORT'
   | 'NICKNAME_TAKEN'
   | 'DEVICE_LOCKED'
+  | 'ACCOUNT_NOT_FOUND'
   | 'INVALID_CREDENTIALS'
   | 'NETWORK_ERROR';
 
@@ -529,6 +535,69 @@ export function validateNickname(raw: string): string | null {
   return trimmed;
 }
 
+async function findUserDocInFirestore(
+  db: Firestore,
+  rawNickname: string,
+): Promise<{
+  ref: ReturnType<typeof doc>;
+  data: CloudUserProfile;
+  docId: string;
+} | null> {
+  const trimmed = rawNickname.trim().replace(/\s+/g, ' ');
+  const nicknameLower = trimmed.toLowerCase();
+  if (nicknameLower.length < 2) return null;
+
+  const lowerRef = doc(db, 'users', nicknameLower);
+  const lowerSnap = await withFirestoreTimeout(getDoc(lowerRef), AUTH_FIRESTORE_TIMEOUT_MS);
+  if (lowerSnap.exists()) {
+    return {
+      ref: lowerRef,
+      data: lowerSnap.data() as CloudUserProfile,
+      docId: lowerSnap.id,
+    };
+  }
+
+  if (trimmed !== nicknameLower) {
+    const exactRef = doc(db, 'users', trimmed);
+    const exactSnap = await withFirestoreTimeout(getDoc(exactRef), AUTH_FIRESTORE_TIMEOUT_MS);
+    if (exactSnap.exists()) {
+      return {
+        ref: exactRef,
+        data: exactSnap.data() as CloudUserProfile,
+        docId: exactSnap.id,
+      };
+    }
+  }
+
+  const byLowerQ = query(
+    collection(db, 'users'),
+    where('nicknameLower', '==', nicknameLower),
+    limit(1),
+  );
+  const byLowerSnap = await withFirestoreTimeout(getDocs(byLowerQ), AUTH_FIRESTORE_TIMEOUT_MS);
+  if (!byLowerSnap.empty) {
+    const docSnap = byLowerSnap.docs[0];
+    return {
+      ref: docSnap.ref,
+      data: docSnap.data() as CloudUserProfile,
+      docId: docSnap.id,
+    };
+  }
+
+  const byNickQ = query(collection(db, 'users'), where('nickname', '==', trimmed), limit(1));
+  const byNickSnap = await withFirestoreTimeout(getDocs(byNickQ), AUTH_FIRESTORE_TIMEOUT_MS);
+  if (!byNickSnap.empty) {
+    const docSnap = byNickSnap.docs[0];
+    return {
+      ref: docSnap.ref,
+      data: docSnap.data() as CloudUserProfile,
+      docId: docSnap.id,
+    };
+  }
+
+  return null;
+}
+
 export async function registerCloudAccount(
   rawNickname: string,
   password: string,
@@ -543,6 +612,11 @@ export async function registerCloudAccount(
   }
 
   const nicknameLower = nickname.toLowerCase();
+  const baseNickLower = (baseSave.nickname ?? '').trim().toLowerCase();
+  const safeBaseSave =
+    baseNickLower.length > 0 && baseNickLower !== nicknameLower
+      ? createDefaultSave(baseSave.language)
+      : baseSave;
 
   if (!isFirebaseConfigured()) {
     const localLock = readLocalDeviceLock();
@@ -556,7 +630,7 @@ export async function registerCloudAccount(
     const salt = generateSaltHex();
     const passwordHash = await sha256Hex(`${salt}:${password}`);
     const now = Date.now();
-    const cleanSave: SaveData = mergeSaveData({ ...baseSave, nickname });
+    const cleanSave: SaveData = mergeSaveData({ ...safeBaseSave, nickname });
     const profile: CloudUserProfile = {
       nickname,
       nicknameLower,
@@ -593,29 +667,33 @@ export async function registerCloudAccount(
   const db = getDb();
 
   try {
-    // 1. Anti-twink check strictly via browser-local localStorage key
-    const localLock = readLocalDeviceLock();
-    if (localLock) {
-      return {
-        ok: false,
-        error: 'DEVICE_LOCKED',
-        lockedNickname: localLock.nickname,
-      };
-    }
-
-    // 2. Check nickname availability directly in Firestore (max 4s timeout)
-    const userRef = doc(db, 'users', nicknameLower);
-    const existing = await withFirestoreTimeout(getDoc(userRef), AUTH_FIRESTORE_TIMEOUT_MS);
-    if (existing.exists()) {
+    // 1. Check nickname availability across Firestore BEFORE creating anything
+    const existing = await findUserDocInFirestore(db, nickname);
+    if (existing) {
       return { ok: false, error: 'NICKNAME_TAKEN' };
     }
 
-    // 3. Create salted password hash & profile
+    // 2. Anti-twink check via browser-local device lock
+    const localLock = readLocalDeviceLock();
+    if (localLock) {
+      const lockOwner = await findUserDocInFirestore(db, localLock.nickname).catch(() => null);
+      if (lockOwner) {
+        return {
+          ok: false,
+          error: 'DEVICE_LOCKED',
+          lockedNickname: lockOwner.data.nickname || localLock.nickname,
+        };
+      }
+      // Stale local lock (e.g. from offline/local-only session before Firebase config fix)
+      clearLocalDeviceLock();
+    }
+
+    // 3. Create salted password hash & clean profile
     const salt = generateSaltHex();
     const passwordHash = await sha256Hex(`${salt}:${password}`);
     const now = Date.now();
     const cleanSave: SaveData = mergeSaveData({
-      ...baseSave,
+      ...safeBaseSave,
       nickname,
     });
 
@@ -643,9 +721,15 @@ export async function registerCloudAccount(
       saveData: cleanSave,
     };
 
+    const userRef = doc(db, 'users', nicknameLower);
     await withFirestoreTimeout(setDoc(userRef, profile), AUTH_FIRESTORE_TIMEOUT_MS);
 
     // 4. Write browser-local anti-twink key & auto-login session token
+    lastSyncedProfileSnapshot = null;
+    lastHeartbeatSnapshot = null;
+    globalLeaderboardCache = null;
+    trophyLeaderboardCache = null;
+    friendsListCache.clear();
     writeLocalDeviceLock(nickname);
     writeStoredSession({ nicknameLower, sessionToken: passwordHash });
     writeCachedCloudProfile(profile);
@@ -879,20 +963,20 @@ export async function loginCloudAccount(
   rawNickname: string,
   password: string,
 ): Promise<AuthResult> {
-  const nickname = validateNickname(rawNickname);
-  if (!nickname) {
-    return { ok: false, error: 'INVALID_CREDENTIALS' };
+  const trimmedNickname = rawNickname.trim().replace(/\s+/g, ' ');
+  if (trimmedNickname.length < 2) {
+    return { ok: false, error: 'INVALID_NICKNAME' };
   }
   if (password.length < 1) {
     return { ok: false, error: 'INVALID_CREDENTIALS' };
   }
 
-  const nicknameLower = nickname.toLowerCase();
+  const nicknameLower = trimmedNickname.toLowerCase();
 
   if (!isFirebaseConfigured()) {
     const users = readLocalUsers();
     const profile = users[nicknameLower];
-    if (!profile) return { ok: false, error: 'INVALID_CREDENTIALS' };
+    if (!profile) return { ok: false, error: 'ACCOUNT_NOT_FOUND' };
     const candidateHash = await sha256Hex(`${profile.passwordSalt}:${password}`);
     if (candidateHash !== profile.passwordHash) return { ok: false, error: 'INVALID_CREDENTIALS' };
     const legacyProfile = profile as CloudUserProfile & Record<string, unknown>;
@@ -947,15 +1031,16 @@ export async function loginCloudAccount(
   const db = getDb();
 
   try {
-    const userRef = doc(db, 'users', nicknameLower);
-    const snap = await withFirestoreTimeout(getDoc(userRef), AUTH_FIRESTORE_TIMEOUT_MS);
-    if (!snap.exists()) {
-      return { ok: false, error: 'INVALID_CREDENTIALS' };
+    const found = await findUserDocInFirestore(db, trimmedNickname);
+    if (!found) {
+      return { ok: false, error: 'ACCOUNT_NOT_FOUND' };
     }
 
-    const profile = snap.data() as CloudUserProfile;
-    const candidateHash = await sha256Hex(`${profile.passwordSalt}:${password}`);
-    if (candidateHash !== profile.passwordHash) {
+    const profile = found.data;
+    const canonicalNick = profile.nickname || trimmedNickname;
+    const canonicalLower = (profile.nicknameLower || canonicalNick).toLowerCase();
+    const candidateHash = await sha256Hex(`${profile.passwordSalt ?? ''}:${password}`);
+    if (!profile.passwordHash || candidateHash !== profile.passwordHash) {
       return { ok: false, error: 'INVALID_CREDENTIALS' };
     }
 
@@ -975,38 +1060,62 @@ export async function loginCloudAccount(
         ? legacyProfile.claimedWeeklyPets
         : [],
       ...(profile.saveData ?? {}),
-      nickname: profile.nickname,
+      nickname: canonicalNick,
     });
     const nextSelectedSkinId = mergedSave.selectedSkins[mergedSave.selectedCharacter];
 
-    void updateDoc(userRef, {
-      lastSeen: Date.now(),
-      presenceStatus: 'online',
-      lobbyCode: null,
-      ...(hadSkinResetV2
-        ? {
-            trophies: mergedSave.trophies ?? 0,
-            maxTrophies: mergedSave.maxTrophies ?? 0,
-          }
-        : {
-            saveData: mergedSave,
-            selectedCharacter: mergedSave.selectedCharacter,
-            selectedSkinId: nextSelectedSkinId,
-            trophies: mergedSave.trophies ?? 0,
-            maxTrophies: mergedSave.maxTrophies ?? 0,
-          }),
-    }).catch((err) => {
-      markFirestoreQuotaExhausted(err);
-    });
-
-    const nextProfile = {
+    const nextProfile: CloudUserProfile = {
       ...profile,
+      nickname: canonicalNick,
+      nicknameLower: canonicalLower,
+      selectedCharacter: mergedSave.selectedCharacter,
       selectedSkinId: nextSelectedSkinId,
       trophies: mergedSave.trophies ?? 0,
       maxTrophies: mergedSave.maxTrophies ?? 0,
+      bestWeight: Math.max(Number(profile.bestWeight ?? 60), mergedSave.stats.maxWeightEver),
+      bestSurvivalTime: Math.max(Number(profile.bestSurvivalTime ?? 0), mergedSave.stats.bestSurvivalTime),
+      onlineWins: Math.max(Number(profile.onlineWins ?? 0), mergedSave.stats.onlineWins),
       saveData: mergedSave,
     };
-    writeStoredSession({ nicknameLower, sessionToken: profile.passwordHash });
+
+    const canonicalRef = doc(db, 'users', canonicalLower);
+    if (found.docId !== canonicalLower) {
+      // Ensure canonical lowercased doc exists so friends, leaderboards & sync work reliably
+      await withFirestoreTimeout(
+        setDoc(canonicalRef, { ...nextProfile, lastSeen: Date.now(), presenceStatus: 'online', lobbyCode: null }, { merge: true }),
+        AUTH_FIRESTORE_TIMEOUT_MS,
+      ).catch((err) => {
+        markFirestoreQuotaExhausted(err);
+      });
+    } else {
+      void updateDoc(found.ref, {
+        lastSeen: Date.now(),
+        presenceStatus: 'online',
+        lobbyCode: null,
+        ...(hadSkinResetV2
+          ? {
+              trophies: mergedSave.trophies ?? 0,
+              maxTrophies: mergedSave.maxTrophies ?? 0,
+            }
+          : {
+              saveData: mergedSave,
+              selectedCharacter: mergedSave.selectedCharacter,
+              selectedSkinId: nextSelectedSkinId,
+              trophies: mergedSave.trophies ?? 0,
+              maxTrophies: mergedSave.maxTrophies ?? 0,
+            }),
+      }).catch((err) => {
+        markFirestoreQuotaExhausted(err);
+      });
+    }
+
+    lastSyncedProfileSnapshot = null;
+    lastHeartbeatSnapshot = null;
+    globalLeaderboardCache = null;
+    trophyLeaderboardCache = null;
+    friendsListCache.clear();
+    writeLocalDeviceLock(canonicalNick);
+    writeStoredSession({ nicknameLower: canonicalLower, sessionToken: profile.passwordHash });
     writeCachedCloudProfile(nextProfile);
     return {
       ok: true,
@@ -1104,13 +1213,14 @@ export async function tryAutoLoginCloudAccount(): Promise<{
 
     const db = getDb();
     try {
-      const userRef = doc(db, 'users', session.nicknameLower);
-      const snap = await withFirestoreTimeout(getDoc(userRef), AUTH_FIRESTORE_TIMEOUT_MS);
-      if (snap.exists()) {
-        const profile = snap.data() as CloudUserProfile;
+      const found = await findUserDocInFirestore(db, session.nicknameLower);
+      if (found) {
+        const profile = found.data;
         if (profile.passwordHash === session.sessionToken) {
           const hadSkinResetV2 = Boolean(profile.saveData?.skinResetV2);
           const legacyProfile = profile as CloudUserProfile & Record<string, unknown>;
+          const canonicalNick = profile.nickname || session.nicknameLower;
+          const canonicalLower = (profile.nicknameLower || canonicalNick).toLowerCase();
           const mergedSave = mergeSaveData({
             loginStreak: typeof legacyProfile.loginStreak === 'number' ? legacyProfile.loginStreak : 0,
             lastLoginClaimDate:
@@ -1125,11 +1235,11 @@ export async function tryAutoLoginCloudAccount(): Promise<{
               ? legacyProfile.claimedWeeklyPets
               : [],
             ...(profile.saveData ?? {}),
-            nickname: profile.nickname,
+            nickname: canonicalNick,
           });
           const nextSelectedSkinId = mergedSave.selectedSkins[mergedSave.selectedCharacter];
           if (!hadSkinResetV2 || typeof profile.trophies !== 'number') {
-            void updateDoc(userRef, {
+            void updateDoc(found.ref, {
               saveData: mergedSave,
               selectedCharacter: mergedSave.selectedCharacter,
               selectedSkinId: nextSelectedSkinId,
@@ -1139,8 +1249,10 @@ export async function tryAutoLoginCloudAccount(): Promise<{
               markFirestoreQuotaExhausted(err);
             });
           }
-          const nextProfile = {
+          const nextProfile: CloudUserProfile = {
             ...profile,
+            nickname: canonicalNick,
+            nicknameLower: canonicalLower,
             selectedSkinId: nextSelectedSkinId,
             trophies: mergedSave.trophies ?? 0,
             maxTrophies: mergedSave.maxTrophies ?? 0,
@@ -1176,6 +1288,18 @@ export async function tryAutoLoginCloudAccount(): Promise<{
   }
 
   const localLock = readLocalDeviceLock();
+  if (localLock && (await ensureFirestoreReady())) {
+    try {
+      const db = getDb();
+      const lockOwner = await findUserDocInFirestore(db, localLock.nickname);
+      if (!lockOwner) {
+        clearLocalDeviceLock();
+        return { ok: false, lockedNickname: null };
+      }
+    } catch {
+      // keep localLock on network error
+    }
+  }
   return {
     ok: false,
     lockedNickname: localLock?.nickname ?? null,
@@ -1356,14 +1480,18 @@ export async function fetchGlobalLeaderboard(limitCount = 50): Promise<GlobalLea
   globalLeaderboardInFlight = (async () => {
     try {
       const q = query(collection(db, 'users'), orderBy('bestWeight', 'desc'), limit(Math.max(limitCount, 50)));
-      const snap = await getDocs(q);
+      let snap = await getDocs(q).catch(() => null);
+      if (!snap || snap.empty) {
+        snap = await getDocs(query(collection(db, 'users'), limit(100)));
+      }
       const rows: GlobalLeaderboardRow[] = [];
       const seen = new Set<string>();
 
       snap.forEach((docSnap) => {
         const d = docSnap.data() as Partial<CloudUserProfile>;
-        if (!d.nicknameLower || seen.has(d.nicknameLower)) return;
-        seen.add(d.nicknameLower);
+        const nickLower = (d.nicknameLower || d.nickname || docSnap.id).trim().toLowerCase();
+        if (!nickLower || seen.has(nickLower)) return;
+        seen.add(nickLower);
         const trophies = Math.max(0, Math.round(Number(d.trophies ?? d.saveData?.trophies ?? 0)));
         const maxTrophies = Math.max(
           trophies,
@@ -1371,7 +1499,7 @@ export async function fetchGlobalLeaderboard(limitCount = 50): Promise<GlobalLea
         );
         rows.push({
           nickname: d.nickname || docSnap.id,
-          nicknameLower: d.nicknameLower,
+          nicknameLower: nickLower,
           clanTag: d.clanTag ?? d.saveData?.clanTag ?? null,
           characterId: d.selectedCharacter || 'yura',
           skinId: d.selectedSkinId || 'yura_fat',
@@ -1383,6 +1511,7 @@ export async function fetchGlobalLeaderboard(limitCount = 50): Promise<GlobalLea
         });
       });
 
+      rows.sort((a, b) => b.bestWeight - a.bestWeight || (b.trophies ?? 0) - (a.trophies ?? 0));
       globalLeaderboardCache = { rows, expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS };
       return rows;
     } catch (err) {
@@ -2052,18 +2181,27 @@ export async function fetchFriendsList(myNicknameLower: string): Promise<FriendP
   const db = getDb();
   const promise = (async () => {
     try {
-      const meSnap = await getDoc(doc(db, 'users', myNicknameLower));
-      if (!meSnap.exists()) return [];
-      const meData = meSnap.data() as Partial<CloudUserProfile>;
-      const friendIds = Array.isArray(meData.friends) ? meData.friends : [];
+      const foundMe = await findUserDocInFirestore(db, myNicknameLower);
+      if (!foundMe) return [];
+      const meData = foundMe.data as Partial<CloudUserProfile>;
+      const rawFriends = Array.isArray(meData.friends) ? meData.friends : [];
+      const friendIds = Array.from(
+        new Set(
+          rawFriends
+            .map((fid) => String(fid ?? '').trim().toLowerCase())
+            .filter((fid) => fid.length >= 2),
+        ),
+      );
       if (friendIds.length === 0) {
         friendsListCache.set(myNicknameLower, { rows: [], expiresAt: Date.now() + FRIENDS_CACHE_TTL_MS });
         return [];
       }
 
+      let hadReadError = false;
       const snaps = await Promise.all(
         friendIds.map((fid) =>
           getDoc(doc(db, 'users', fid)).catch((err) => {
+            hadReadError = true;
             markFirestoreQuotaExhausted(err);
             return null;
           }),
@@ -2074,10 +2212,10 @@ export async function fetchFriendsList(myNicknameLower: string): Promise<FriendP
         if (!s || !s.exists()) continue;
         const d = s.data() as CloudUserProfile;
         friends.push({
-          nickname: d.nickname,
-          nicknameLower: d.nicknameLower,
+          nickname: d.nickname || s.id,
+          nicknameLower: (d.nicknameLower || s.id).toLowerCase(),
           clanTag: d.clanTag ?? d.saveData?.clanTag ?? null,
-          bestWeight: Number(d.bestWeight ?? 60),
+          bestWeight: Number(d.bestWeight ?? d.saveData?.stats?.maxWeightEver ?? 60),
           trophies: Math.max(0, Math.round(Number(d.trophies ?? d.saveData?.trophies ?? 0))),
           maxTrophies: Math.max(0, Math.round(Number(d.maxTrophies ?? d.saveData?.maxTrophies ?? 0))),
           lastSeen: Number(d.lastSeen ?? 0),
@@ -2097,10 +2235,12 @@ export async function fetchFriendsList(myNicknameLower: string): Promise<FriendP
           orderWeight(a.presenceStatus) - orderWeight(b.presenceStatus) ||
           b.bestWeight - a.bestWeight,
       );
-      friendsListCache.set(myNicknameLower, {
-        rows: friends,
-        expiresAt: Date.now() + FRIENDS_CACHE_TTL_MS,
-      });
+      if (!hadReadError) {
+        friendsListCache.set(myNicknameLower, {
+          rows: friends,
+          expiresAt: Date.now() + FRIENDS_CACHE_TTL_MS,
+        });
+      }
       return friends;
     } catch (err) {
       markFirestoreQuotaExhausted(err);

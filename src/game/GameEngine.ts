@@ -1249,8 +1249,8 @@ export class GameEngine {
         this.scene.add(fxBuilt.group);
         this.godPillarFxList.push({ mesh: fxBuilt.group, age: 0, maxAge: 1.45 });
 
-        // 2. Instant +35 kg & cleanse poison / spook / slow debuffs
-        this.weight = clampWeight(this.weight + 35);
+        // 2. Instant +15 kg & cleanse poison / spook / slow debuffs
+        this.weight = clampWeight(this.weight + 15);
         this.maxWeight = Math.max(this.maxWeight, this.weight);
         activeRig?.applyWeight(this.weight);
         this.poisonChain = 0;
@@ -1263,17 +1263,18 @@ export class GameEngine {
         this.vy = Math.max(this.vy, 11.5);
         this.grounded = false;
 
-        // 3. Rain 15 Golden Burgers & Golden Pizzas (x3 weight, x2 coins)
+        // 3. Balanced Rain of 6 Golden Burgers (2) & Golden Pizzas (4) (x1.25 weight, x1.5 coins)
         const goldBurgerDef = JUNK_FOODS.find((f) => f.id === 'golden_burger') ?? JUNK_FOODS[0];
         const pizzaDef = JUNK_FOODS.find((f) => f.id === 'pizza') ?? JUNK_FOODS[1] ?? JUNK_FOODS[0];
-        for (let i = 0; i < 15; i++) {
-          const isBurger = i % 2 === 0;
+        const godDropCount = 6;
+        for (let i = 0; i < godDropCount; i++) {
+          const isBurger = i === 0 || i === 3;
           const baseDef = isBurger ? goldBurgerDef : pizzaDef;
-          const angle = (i / 15) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
-          const rad = 1.4 + Math.random() * Math.max(2.2, this.currentPlatformRadius - 2.0);
+          const angle = (i / godDropCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+          const rad = 1.6 + Math.random() * Math.max(2.2, this.currentPlatformRadius - 2.2);
           const gx = this.platformOffsetX + Math.cos(angle) * rad;
           const gz = this.platformOffsetZ + Math.sin(angle) * rad;
-          const fallY = 8.5 + (i % 5) * 2.1 + Math.random() * 2.5;
+          const fallY = 7.5 + (i % 3) * 1.8 + Math.random() * 1.8;
           const group = new THREE.Group();
           const foodMesh = buildJunkFoodMesh(baseDef.id);
           if (!isBurger) {
@@ -1310,16 +1311,16 @@ export class GameEngine {
             age: 0,
             collected: false,
             fallY,
-            fallSpeed: 7.5 + Math.random() * 3.5,
-            weightMult: 3,
-            coinMult: 2,
+            fallSpeed: 7.5 + Math.random() * 3.0,
+            weightMult: 1.25,
+            coinMult: 1.5,
             isBobGodDrop: true,
           });
         }
 
         this.trauma = Math.min(1, this.trauma + 0.35);
         this.particles.emitBurst(this.px, this.py + 1.2, this.pz, 38, 0xfef08a, 11, 1.45);
-        this.spawnPopup('⚡ GOD MODE +35kg!', '#fde047', this.px, 2.5, this.pz);
+        this.spawnPopup('⚡ GOD MODE +15kg!', '#fde047', this.px, 2.5, this.pz);
         break;
       }
       case 'bob_darklord_magnet': {
@@ -3240,14 +3241,14 @@ export class GameEngine {
     const magnetRadius = darkMagnetActive
       ? 38
       : bobGodActive
-        ? 10
+        ? 7.5
         : this.powerUpTimers.magnet
           ? 8.5
           : passives.passiveMagnetRadius;
     const magnetPullSpeed = darkMagnetActive
       ? 16.5
       : bobGodActive
-        ? 13.5
+        ? 10.5
         : this.powerUpTimers.magnet
           ? 9.5
           : 5.2;
@@ -3602,12 +3603,12 @@ export class GameEngine {
     const passives = getEffectiveFighterPassives(this.characterId, this.isPassiveUnlocked());
     const bobGodActive = this.isBobGodInvuln();
     const magnetRadius = bobGodActive
-      ? 10
+      ? 7.5
       : this.powerUpTimers.magnet
         ? 8.5
         : passives.passiveMagnetRadius;
     const magnetPullSpeed = bobGodActive
-      ? 13.5
+      ? 10.5
       : this.powerUpTimers.magnet
         ? 9.5
         : 5.2;

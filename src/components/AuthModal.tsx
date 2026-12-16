@@ -50,6 +50,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return dict.auth.errNicknameInvalid;
       case 'PASSWORD_TOO_SHORT':
         return dict.auth.errPasswordShort;
+      case 'ACCOUNT_NOT_FOUND':
+        return dict.auth.errAccountNotFound;
       case 'INVALID_CREDENTIALS':
         return dict.auth.errInvalidCredentials;
       default:
@@ -61,15 +63,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     if (loading) return;
 
-    if (mode === 'register') {
-      const localLock = readLocalDeviceLock();
-      if (localLock) {
-        setKnownLockedNick(localLock.nickname);
-        setErrorMsg(`${dict.auth.deviceLockedPrefix} ${localLock.nickname}`);
-        return;
-      }
-    }
-
     setErrorMsg(null);
     setLoading(true);
     let timeoutId: number | undefined;
@@ -80,7 +73,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           : loginCloudAccount(nickname, password);
 
       const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = window.setTimeout(() => reject(new Error('AUTH_TIMEOUT')), 4000);
+        timeoutId = window.setTimeout(() => reject(new Error('AUTH_TIMEOUT')), 12000);
       });
 
       const res = await Promise.race([authPromise, timeoutPromise]);

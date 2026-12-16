@@ -459,6 +459,7 @@ export interface TranslationDict {
     errNicknameTaken: string;
     errNicknameInvalid: string;
     errPasswordShort: string;
+    errAccountNotFound: string;
     errInvalidCredentials: string;
     errNetwork: string;
     cloudSyncing: string;
@@ -843,7 +844,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: 'Небесная вспышка',
-        desc: 'Столб света и молния! Даёт +35 кг, снимает яд и замедления, призывает Золотой Дождь из 15 бургеров и пицц (×3 вес, ×2 монеты), магнит 10м и полную неуязвимость на 8с! (КД 90с)',
+        desc: 'Столб света и молния! Даёт +15 кг, снимает яд и замедления, призывает Золотой Дождь из 6 бургеров и пицц (×1.25 вес, ×1.5 монеты), магнит 7.5м и неуязвимость на 5с! (КД 65с)',
       },
       bob_darklord_magnet: {
         name: 'Тёмный магнит',
@@ -1505,7 +1506,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       errNicknameTaken: 'Этот никнейм уже занят! Выбери другой или войди.',
       errNicknameInvalid: 'Никнейм должен содержать от 2 до 16 символов (буквы, цифры, _).',
       errPasswordShort: 'Пароль должен быть не короче 4 символов.',
-      errInvalidCredentials: 'Неверный никнейм или пароль.',
+      errAccountNotFound: 'Аккаунт с таким никнеймом не найден.',
+      errInvalidCredentials: 'Неверный пароль.',
       errNetwork: 'Ошибка сети при подключении к базе данных.',
       cloudSyncing: 'Синхронизация...',
       cloudSynced: 'Облако подключено',
@@ -2128,7 +2130,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: 'Heavenly Flash',
-        desc: 'Light pillar & lightning! Instant +35 kg, cleanses poison & slows, spawns Golden Rain of 15 burgers & pizzas (×3 weight, ×2 coins), 10m magnet & full invulnerability for 8s! (CD 90s)',
+        desc: 'Light pillar & lightning! Instant +15 kg, cleanses poison & slows, spawns Golden Rain of 6 burgers & pizzas (×1.25 weight, ×1.5 coins), 7.5m magnet & invulnerability for 5s! (CD 65s)',
       },
       bob_darklord_magnet: {
         name: 'Dark Magnet',
@@ -2790,7 +2792,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       errNicknameTaken: 'This nickname is already taken!',
       errNicknameInvalid: 'Nickname must be 2–16 characters.',
       errPasswordShort: 'Password must be at least 4 characters.',
-      errInvalidCredentials: 'Incorrect nickname or password.',
+      errAccountNotFound: 'Account with this nickname was not found.',
+      errInvalidCredentials: 'Incorrect password.',
       errNetwork: 'Network error connecting to cloud database.',
       cloudSyncing: 'Syncing...',
       cloudSynced: 'Cloud connected',
@@ -3413,7 +3416,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     skinAbilities: {
       bob_god_flash: {
         name: 'Destello Celestial',
-        desc: '¡Pilar de luz y rayo! +35 kg al instante, limpia veneno y lentitud, Lluvia Dorada de 15 burgers y pizzas (×3 peso, ×2 monedas), imán 10m e invulnerabilidad por 8s! (CD 90s)',
+        desc: '¡Pilar de luz y rayo! +15 kg al instante, limpia veneno y lentitud, Lluvia Dorada de 6 burgers y pizzas (×1.25 peso, ×1.5 monedas), imán 7.5m e invulnerabilidad por 5s! (CD 65s)',
       },
       bob_darklord_magnet: {
         name: 'Imán Oscuro',
@@ -4075,7 +4078,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       errNicknameTaken: '¡Este apodo ya está ocupado!',
       errNicknameInvalid: 'El apodo debe tener entre 2 y 16 caracteres.',
       errPasswordShort: 'La contraseña debe tener al menos 4 caracteres.',
-      errInvalidCredentials: 'Apodo o contraseña incorrectos.',
+      errAccountNotFound: 'No se encontró una cuenta con este apodo.',
+      errInvalidCredentials: 'Contraseña incorrecta.',
       errNetwork: 'Error de red al conectar con la base de datos.',
       cloudSyncing: 'Sincronizando...',
       cloudSynced: 'Nube conectada',
