@@ -451,4 +451,57 @@
   animation: readyShimmerSweep 0.55s ease-out forwards;
 }
 
+@keyframes caseWhiteFlashFade {
+  0% {
+    opacity: 1;
+  }
+  18% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-case-white-flash {
+  animation: caseWhiteFlashFade 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity;
+}
+
+@keyframes caseRaysSpin {
+  0% {
+    transform: rotate(0deg) scale(0.94);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.94);
+  }
+}
+
+.animate-case-rays-spin {
+  animation: caseRaysSpin 10s linear infinite;
+  will-change: transform;
+}
+
+@keyframes casePlaquePopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-case-plaque-in {
+  animation: casePlaquePopIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+  will-change: transform, opacity;
+}
 

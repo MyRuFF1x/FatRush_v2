@@ -4,6 +4,7 @@ import {
   ADMIN_GOD_PROMO_CODE,
   ADMIN_GOD_PROMO_COINS,
   applyAdminGodPromoToSave,
+  applyMovementWeightLoss,
   buyEmoteInSave,
   buyFighterPassiveInSave,
   buyMapInSave,
@@ -1391,4 +1392,61 @@ test('all 10 supported languages provide complete translations matching ru struc
     }
   }
 });
+
+test('RTDB live presence aggregator counts totalOnline and every mode/subMode accurately', async () => {
+  const { aggregateRtdbPresenceCounts, createEmptyLivePresenceCounts } = await import(
+    './FirebaseService'
+  );
+
+  assert.deepEqual(aggregateRtdbPresenceCounts(null), createEmptyLivePresenceCounts());
+  assert.deepEqual(aggregateRtdbPresenceCounts('invalid'), createEmptyLivePresenceCounts());
+
+  const sample = {
+    s1: { mode: 'lobby', subMode: null, updatedAt: 1000 },
+    s2: { mode: 'lobby', subMode: null, updatedAt: 1001 },
+    s3: { mode: 'classic', subMode: null, updatedAt: 1002 },
+    s4: { mode: 'special', subMode: null, updatedAt: 1003 },
+    s5: { mode: 'ranked', subMode: '1v1', updatedAt: 1004 },
+    s6: { mode: 'ranked', subMode: '1v1', updatedAt: 1005 },
+    s7: { mode: 'ranked', subMode: '2v2', updatedAt: 1006 },
+    s8: { mode: 'online', subMode: '1v1', updatedAt: 1007 },
+    s9: { mode: 'online', subMode: '2v2', updatedAt: 1008 },
+    s10: { mode: 'online', subMode: '2v2', updatedAt: 1009 },
+    s11: { mode: 'online', subMode: '3v3', updatedAt: 1010 },
+    s12: { mode: 'online', subMode: '4v4', updatedAt: 1011 },
+    bad: { mode: 'unknown', subMode: null },
+  };
+
+  assert.deepEqual(aggregateRtdbPresenceCounts(sample), {
+    totalOnline: 12,
+    classicCount: 1,
+    specialCount: 1,
+    rankedTotal: 3,
+    ranked1v1: 2,
+    ranked2v2: 1,
+    onlineTotal: 5,
+    online1v1: 1,
+    online2v2: 2,
+    online3v3: 1,
+    online4v4: 1,
+  });
+});
+
+test('movement calorie burn deducts discrete -1/-2 kg and stops safely at 41 kg above lethal 40 kg', () => {
+  assert.equal(GAME_CONSTANTS.MOVEMENT_WALK_INTERVAL_SEC, 2.0);
+  assert.equal(GAME_CONSTANTS.MOVEMENT_SPRINT_INTERVAL_SEC, 0.9);
+  assert.equal(GAME_CONSTANTS.MOVEMENT_TICK_COST_KG, 1);
+  assert.equal(GAME_CONSTANTS.MOVEMENT_DASH_COST_KG, 2);
+  assert.equal(GAME_CONSTANTS.MOVEMENT_SAFE_MIN_WEIGHT, 41);
+
+  assert.deepEqual(applyMovementWeightLoss(60, 1), { nextWeight: 59, delta: 1 });
+  assert.deepEqual(applyMovementWeightLoss(60, 2), { nextWeight: 58, delta: 2 });
+  assert.deepEqual(applyMovementWeightLoss(43, 2), { nextWeight: 41, delta: 2 });
+  assert.deepEqual(applyMovementWeightLoss(42, 2), { nextWeight: 41, delta: 1 });
+  assert.deepEqual(applyMovementWeightLoss(41, 1), { nextWeight: 41, delta: 0 });
+  assert.deepEqual(applyMovementWeightLoss(41, 2), { nextWeight: 41, delta: 0 });
+  assert.deepEqual(applyMovementWeightLoss(40, 2), { nextWeight: 40, delta: 0 });
+});
+
+
 

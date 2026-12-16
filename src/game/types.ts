@@ -1263,3 +1263,26 @@ export interface LobbyInviteItem {
   createdAt: number;
 }
 
+export type RtdbPresenceMode = 'lobby' | 'classic' | 'special' | 'ranked' | 'online';
+
+export type RtdbPresenceSubMode = null | '1v1' | '2v2' | '3v3' | '4v4';
+
+export interface RtdbPresenceEntry {
+  mode: RtdbPresenceMode;
+  subMode: RtdbPresenceSubMode;
+  updatedAt?: number | object;
+}
+
+export interface LivePresenceCounts {
+  totalOnline: number;
+  classicCount: number;
+  specialCount: number;
+  rankedTotal: number;
+  ranked1v1: number;
+  ranked2v2: number;
+  onlineTotal: number;
+  online1v1: number;
+  online2v2: number;
+  online3v3: number;
+  online4v4: number;
+}

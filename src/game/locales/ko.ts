@@ -101,7 +101,7 @@ export const koDict: TranslationDict = {
   },
   shopLabels: {
     coins: '코인', buy: '구매', buyCaps: '구매', select: '선택', selected: '선택됨', owned: '보유 중',
-    skinsTab: '스킨', mapsTab: '맵', shopTitle: '스킨 상점', titleLocker: '보관함', titleShop: '상점', titleMaps: '맵 상점',
+    skinsTab: '스킨', mapsTab: '맵', shopTitle: '스킨 상점', titleLocker: '보관함', titleShop: '상점', titleMaps: '🗺️ 맵 선택',
     skinsSubTab: '스킨', cosmeticsSubTab: '장신구', emotesSubTab: '감정표현', dancesSubTab: '댄스 & 이모트', endAnimsSubTab: '승리 / 패배', trailsSubTab: '트레일', petsSubTab: '펫',
     petsHint: '로비, 전투, 시상대에서 함께할 3D 애니메이션 펫을 선택하세요!',
     petCalendarOnlyBadge: '7일차 출석', petIndexOnlyBadge: '도감 100%', petEquippedLabel: '동행 중',
@@ -316,7 +316,7 @@ export const koDict: TranslationDict = {
     mottoEmpty: '상태 없음', mottoEditBtn: '수정', mottoSaveBtn: '저장', mottoCancelBtn: '취소', giftMaxBtn: '최대',
   },
   lobby: {
-    onlinePlayersPrefix: '현재 접속 중:', onlinePlayersSuffix: '명', profileHint: '프로필', casesBtn: '상자',
+    onlinePlayersPrefix: '현재 접속 중:', onlinePlayersSuffix: '명', inGameCountSuffix: '게임 중', profileHint: '프로필', casesBtn: '상자',
     difficultyLabel: '난이도', difficultyEasy: '쉬움', difficultyMedium: '보통', difficultyHard: '어려움',
     fightersBtn: '파이터', shopBtn: '상점', indexBtn: '도감', questsBtn: '퀘스트', clansBtn: '클랜', friendsBtn: '친구',
     recordsBtn: '랭킹', rewardsBtn: '출석보상', promoBtn: '코드', wheelBtn: '룰렛', tutorialBtn: '튜토리얼', settingsBtn: '설정',
@@ -324,10 +324,11 @@ export const koDict: TranslationDict = {
     clickCharacterHint: '파이터 클릭', leagueExclusiveBadge: '마스터 리그 (2000+ 🏆)',
     hintArrows: '방향키', hintMove: '이동', hintJump: '점프', hintDash: '대시 / 우클릭', hintPause: '일시정지',
     mainPlayBtn: '플레이 >>>',
-    modePickerTitle: '모드 및 맵 선택',
+    modePickerTitle: '모드 선택',
     casualModeTitle: '일반 모드',
     onlineModeTitle: '온라인 1v1–4v4',
     changeMapBtn: '맵 선택',
+    clickToChangeMap: '클릭하여 맵 변경',
   },
   auth: {
     titleRegister: '계정 생성', titleLogin: '로그인', subtitle: '진행도, 친구, FAT RUSH 세계 랭킹 클라우드 저장',

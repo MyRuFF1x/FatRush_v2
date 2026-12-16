@@ -493,6 +493,7 @@ export interface TranslationDict {
   lobby: {
     onlinePlayersPrefix: string;
     onlinePlayersSuffix: string;
+    inGameCountSuffix: string;
     profileHint: string;
     casesBtn: string;
     difficultyLabel: string;
@@ -526,6 +527,7 @@ export interface TranslationDict {
     casualModeTitle: string;
     onlineModeTitle: string;
     changeMapBtn: string;
+    clickToChangeMap: string;
   };
   auth: {
     titleRegister: string;
@@ -1167,7 +1169,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       shopTitle: 'МАГАЗИН СКИНОВ',
       titleLocker: 'ШКАФЧИК',
       titleShop: 'МАГАЗИН',
-      titleMaps: 'МАГАЗИН КАРТ',
+      titleMaps: '🗺️ ВЫБОР КАРТЫ',
       skinsSubTab: 'Скины',
       cosmeticsSubTab: 'Украшения',
       emotesSubTab: 'Эмоции',
@@ -1664,6 +1666,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     lobby: {
       onlinePlayersPrefix: 'В сети сейчас:',
       onlinePlayersSuffix: 'игроков',
+      inGameCountSuffix: 'в игре',
       profileHint: 'Профиль',
       casesBtn: 'КЕЙСЫ',
       difficultyLabel: 'Сложность',
@@ -1693,10 +1696,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       hintDash: 'Рывок / ПКМ',
       hintPause: 'Пауза',
       mainPlayBtn: 'ИГРАТЬ >>>',
-      modePickerTitle: 'ВЫБОР РЕЖИМА И КАРТЫ',
+      modePickerTitle: 'ВЫБОР РЕЖИМА',
       casualModeTitle: 'Обычный режим',
       onlineModeTitle: 'Онлайн 1v1–4v4',
       changeMapBtn: 'Выбрать карту',
+      clickToChangeMap: 'Нажми, чтобы сменить карту',
     },
     auth: {
       titleRegister: 'СОЗДАНИЕ АККАУНТА',
@@ -2577,7 +2581,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       shopTitle: 'SKIN SHOP',
       titleLocker: 'LOCKER',
       titleShop: 'SHOP',
-      titleMaps: 'MAP SHOP',
+      titleMaps: '🗺️ SELECT MAP',
       skinsSubTab: 'Skins',
       cosmeticsSubTab: 'Cosmetics',
       emotesSubTab: 'Emotes',
@@ -3074,6 +3078,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     lobby: {
       onlinePlayersPrefix: 'Online now:',
       onlinePlayersSuffix: 'players',
+      inGameCountSuffix: 'in game',
       profileHint: 'Profile',
       casesBtn: 'CASES',
       difficultyLabel: 'Difficulty',
@@ -3103,10 +3108,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       hintDash: 'Dash / RMB',
       hintPause: 'Pause',
       mainPlayBtn: 'PLAY >>>',
-      modePickerTitle: 'SELECT MODE & MAP',
+      modePickerTitle: 'SELECT MODE',
       casualModeTitle: 'Casual Mode',
       onlineModeTitle: 'Online 1v1–4v4',
       changeMapBtn: 'Choose Map',
+      clickToChangeMap: 'Click to change map',
     },
     auth: {
       titleRegister: 'CREATE ACCOUNT',
@@ -3987,7 +3993,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       shopTitle: 'TIENDA DE ASPECTOS',
       titleLocker: 'CASILLERO',
       titleShop: 'TIENDA',
-      titleMaps: 'TIENDA DE MAPAS',
+      titleMaps: '🗺️ ELEGIR MAPA',
       skinsSubTab: 'Aspectos',
       cosmeticsSubTab: 'Adornos',
       emotesSubTab: 'Emociones',
@@ -4484,6 +4490,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     lobby: {
       onlinePlayersPrefix: 'En línea ahora:',
       onlinePlayersSuffix: 'jugadores',
+      inGameCountSuffix: 'en juego',
       profileHint: 'Perfil',
       casesBtn: 'CAJAS',
       difficultyLabel: 'Dificultad',
@@ -4513,10 +4520,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       hintDash: 'Impulso / Clic Der.',
       hintPause: 'Pausa',
       mainPlayBtn: 'JUGAR >>>',
-      modePickerTitle: 'ELEGIR MODO Y MAPA',
+      modePickerTitle: 'ELEGIR MODO',
       casualModeTitle: 'Modo Normal',
       onlineModeTitle: 'Online 1v1–4v4',
       changeMapBtn: 'Elegir mapa',
+      clickToChangeMap: 'Pulsa para cambiar mapa',
     },
     auth: {
       titleRegister: 'CREAR CUENTA',

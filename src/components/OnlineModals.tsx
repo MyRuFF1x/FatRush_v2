@@ -48,7 +48,7 @@ import {
   SKINS,
   TEAM_FORMAT_TEAM_SIZE,
 } from '../game/data';
-import { fetchFriendsList } from '../game/FirebaseService';
+import { createEmptyLivePresenceCounts, fetchFriendsList } from '../game/FirebaseService';
 import { TRANSLATIONS } from '../game/i18n';
 import {
   formatNicknameWithTag,
@@ -65,6 +65,7 @@ import type {
   Keybindings,
   Language,
   LeaguePromotionInfo,
+  LivePresenceCounts,
   MapId,
   MatchDurationSec,
   OnlineChatMessage,
@@ -84,6 +85,7 @@ import type {
 interface OnlineFormatModalProps {
   save: SaveData;
   party: PartyState | null;
+  livePresence?: LivePresenceCounts;
   initialRoomCode: string;
   connected: boolean;
   pingMs: number | null;
@@ -101,6 +103,7 @@ interface OnlineFormatModalProps {
 export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
   save,
   party,
+  livePresence,
   initialRoomCode,
   connected,
   pingMs,
@@ -115,6 +118,7 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
   onClose,
 }) => {
   const dict = TRANSLATIONS[save.language];
+  const presence = livePresence ?? createEmptyLivePresenceCounts();
   const [nickname, setNickname] = useState(save.nickname || '');
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -331,8 +335,19 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
                     <Crown className="w-5 h-5 stroke-[2.6]" />
                   </div>
                   <div>
-                    <div className="text-base sm:text-lg font-black uppercase tracking-wide text-amber-200 drop-shadow-[0_2px_0_rgba(15,23,42,0.85)]">
-                      {dict.online.rankedTitle}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-base sm:text-lg font-black uppercase tracking-wide text-amber-200 drop-shadow-[0_2px_0_rgba(15,23,42,0.85)]">
+                        {dict.online.rankedTitle}
+                      </span>
+                      <span
+                        data-testid="online-modal-live-ranked"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/55 text-[10px] font-black text-emerald-200 tabular-nums shadow"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <span>
+                          {presence.rankedTotal} {dict.lobby.inGameCountSuffix}
+                        </span>
+                      </span>
                     </div>
                     <div className="text-[11px] font-extrabold text-purple-100 flex items-center gap-1.5">
                       <span>{leagueProg.current.badgeIcon}</span>
@@ -345,23 +360,35 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
                   </div>
                 </div>
 
-                {/* 1v1 / 2v2 Format Switcher */}
+                {/* 1v1 / 2v2 Format Switcher with Live Player Counts */}
                 <div className="flex items-center bg-slate-950/85 border border-amber-300/60 rounded-xl p-1 gap-1">
                   {(['1v1', '2v2'] as const).map((fmt) => {
                     const active = rankedFormat === fmt;
+                    const fmtCount = fmt === '1v1' ? presence.ranked1v1 : presence.ranked2v2;
                     return (
                       <button
                         key={fmt}
                         type="button"
                         data-testid={`online-ranked-format-${fmt}`}
                         onClick={() => setRankedFormat(fmt)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase cursor-pointer transition ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black uppercase cursor-pointer transition inline-flex items-center gap-1.5 ${
                           active
                             ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow'
                             : 'text-slate-300 hover:text-white'
                         }`}
                       >
-                        {fmt}
+                        <span>{fmt}</span>
+                        <span
+                          data-testid={`online-modal-live-ranked-${fmt}`}
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
+                            active
+                              ? 'bg-slate-950/90 text-emerald-300'
+                              : 'bg-slate-900 border border-emerald-400/40 text-emerald-300'
+                          }`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>{fmtCount}</span>
+                        </span>
                       </button>
                     );
                   })}
@@ -407,6 +434,14 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               {formats.map((fmt) => {
                 const onlineAllowed = isOnlineFormatAllowed(fmt, partySize);
+                const fmtCount =
+                  fmt === '1v1'
+                    ? presence.online1v1
+                    : fmt === '2v2'
+                      ? presence.online2v2
+                      : fmt === '3v3'
+                        ? presence.online3v3
+                        : presence.online4v4;
                 return (
                   <button
                     key={fmt}
@@ -419,12 +454,21 @@ export const OnlineFormatModal: React.FC<OnlineFormatModalProps> = ({
                       <span className="text-lg sm:text-xl font-black text-amber-300">
                         {dict.online.formats[fmt].title}
                       </span>
-                      {!onlineAllowed && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[10px] font-black text-amber-200">
-                          <Lock className="w-3 h-3" />
-                          {dict.online.customMatchBtn}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          data-testid={`online-modal-live-${fmt}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/55 text-[11px] font-black text-emerald-200 tabular-nums shadow"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>{fmtCount}</span>
                         </span>
-                      )}
+                        {!onlineAllowed && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/60 text-[10px] font-black text-amber-200">
+                            <Lock className="w-3 h-3" />
+                            {dict.online.customMatchBtn}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] sm:text-xs text-slate-300 font-semibold leading-snug">
                       {dict.online.formats[fmt].subtitle}

@@ -265,8 +265,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   torso.position.set(0, BASE_TORSO_Y, 0);
   spinGroup.add(torso);
 
-  // Unified torso: for Kiwi, build an anatomical hourglass LatheGeometry (36 radial segments)
-  // with narrow waist (0.72x width / 0.68x depth), smooth 1.05x flared hips, and soft cosine chest curve.
+  // Unified torso: for Kiwi, build an anatomical hourglass LatheGeometry (44 radial segments)
+  // with narrow waist (0.72x width / 0.68x depth), smooth 1.05x flared hips, and dual-lobe cosine chest curve.
   const isKiwiChar = skin.characterId === 'svyatik';
   // Knots: [y, rx, rz, bustZ, gluteZ] relative to BASE_BELLY_R = 0.368
   const kiwiSplineKnots: Array<[number, number, number, number, number]> = [
@@ -275,10 +275,10 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     [-0.245, 0.368 * 1.05, 0.272, 0.004, 0.078], // Hips: 1.05x flare (~0.386) + soft rear contour
     [-0.135, 0.336, 0.256, 0.002, 0.04],
     [-0.02, 0.368 * 0.72, 0.368 * 0.68, 0.0, 0.0], // Narrow waist: 0.72x (~0.265) / 0.68x (~0.250)
-    [0.08, 0.302, 0.252, 0.032, 0.0],
-    [0.18, 0.328, 0.264, 0.052, 0.002], // Broad, smooth rounded chest curve
-    [0.29, 0.306, 0.232, 0.024, 0.0],
-    [0.37, 0.195, 0.172, 0.003, 0.0],
+    [0.075, 0.312, 0.256, 0.044, 0.0],
+    [0.17, 0.338, 0.266, 0.082, 0.002], // Expressive rounded twin-curve chest contour
+    [0.275, 0.314, 0.236, 0.032, 0.0],
+    [0.365, 0.205, 0.178, 0.004, 0.0],
     [0.41, 0.138, 0.128, 0.0, 0.0],
     [0.422, 0.01, 0.01, 0.0, 0.0],
   ];
@@ -332,13 +332,21 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     const dirZ = Math.cos(angle);
     const poleFade = Math.min(1, Math.max(0, (rx - 0.015) / 0.1));
     const effOff = offset * poleFade;
-    // Broad C1-continuous chest & hip curves (zero center peak at X=0)
-    const frontMask = dirZ > 0 ? dirZ * dirZ : 0;
+    // Smooth dual-lobe raised-cosine chest relief (+Z forward & slight ±X fullness, zero central peak at X=0)
+    const evalChestLobe = (centerAngle: number) => {
+      const d = Math.atan2(Math.sin(angle - centerAngle), Math.cos(angle - centerAngle));
+      const norm = Math.abs(d) / 0.72;
+      if (norm >= 1) return 0;
+      const c = 0.5 * (1 + Math.cos(Math.PI * norm));
+      return Math.pow(c, 1.5);
+    };
+    const lobeL = evalChestLobe(-0.4);
+    const lobeR = evalChestLobe(0.4);
     const backMask = dirZ < 0 ? dirZ * dirZ : 0;
     return new THREE.Vector3(
-      dirX * (rx + effOff),
+      dirX * (rx + effOff) + bustZ * 0.24 * (lobeR - lobeL),
       y,
-      dirZ * (rz + effOff) + bustZ * frontMask - gluteZ * backMask,
+      dirZ * (rz + effOff) + bustZ * (lobeL + lobeR) - gluteZ * backMask,
     );
   };
 
@@ -427,16 +435,16 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const buildKiwiOverlayLathe = (
     yMin: number,
     yMax: number,
-    radialOffset = 0.016,
+    radialOffset = 0.018,
     capBottom = false,
     capTop = false,
     taperKiwiPelvis = false,
   ): THREE.LatheGeometry =>
-    buildKiwiDeformedLathe(yMin, yMax, radialOffset, capBottom, capTop, 24, taperKiwiPelvis);
+    buildKiwiDeformedLathe(yMin, yMax, radialOffset, capBottom, capTop, 28, taperKiwiPelvis);
 
   let bellyGeo: THREE.BufferGeometry;
   if (isKiwiChar) {
-    bellyGeo = buildKiwiDeformedLathe(-0.195, 0.422, 0, true, false, 28, true);
+    bellyGeo = buildKiwiDeformedLathe(-0.195, 0.422, 0, true, false, 30, true);
   } else {
     bellyGeo = new THREE.SphereGeometry(BASE_BELLY_R, 28, 22);
   }
@@ -1609,19 +1617,19 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     };
 
     if (skin.id === 'svyatik_astro') {
-      // Base Kiwi: black cropped off-shoulder top (+0.015), bright-pink waist ribbon + bow, 20% shorter navy pleated mini-skirt
+      // Base Kiwi: black cropped off-shoulder top (+0.018), bright-pink waist ribbon + bow, 20% shorter navy pleated mini-skirt
       const cropTopMesh = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.065, 0.355, 0.015, true, true),
+        buildKiwiOverlayLathe(0.065, 0.355, 0.018, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       cropTopMesh.castShadow = true;
       bellyMesh.add(cropTopMesh);
 
-      // Contoured off-shoulder neckline trim hugging the elliptical bust/clavicle curve cleanly
+      // Contoured off-shoulder neckline trim hugging the dual-lobe bust/clavicle curve cleanly
       const collarCurvePts: THREE.Vector3[] = [];
       for (let ci = 0; ci < 36; ci++) {
         const ang = (ci / 36) * Math.PI * 2;
-        collarCurvePts.push(evalKiwiSurfacePoint(0.336, ang, 0.017));
+        collarCurvePts.push(evalKiwiSurfacePoint(0.336, ang, 0.02));
       }
       const offShoulderTrim = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3(collarCurvePts, true), 36, 0.02, 8, true),
@@ -1673,13 +1681,13 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       const silverMat = makeOverlayMat(
         new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.85, roughness: 0.2 }),
       );
-      const starAnchor = evalKiwiSurfacePoint(0.26, 0, 0.024);
+      const starAnchor = evalKiwiSurfacePoint(0.26, 0, 0.028);
       const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), silverMat);
       star.position.copy(starAnchor);
       star.scale.set(1, 1, 0.32);
       bellyMesh.add(star);
     } else if (skin.id === 'svyatik_sunguardian') {
-      // Sun Guardian: sculpted golden cuirass hugging Kiwi's slim hourglass silhouette (+0.015 clearance)
+      // Sun Guardian: sculpted golden cuirass hugging Kiwi's slim hourglass silhouette (+0.018 clearance)
       const sunArmorMat = makeOverlayMat(
         new THREE.MeshStandardMaterial({
           color: 0xfbbf24,
@@ -1690,7 +1698,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         }),
       );
       const cuirass = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.03, 0.375, 0.015, true, true),
+        buildKiwiOverlayLathe(-0.03, 0.375, 0.018, true, true),
         sunArmorMat,
       );
       cuirass.castShadow = true;
@@ -1711,7 +1719,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       addKiwiFlaredSkirt(tassetMat, -0.068, -0.23, 0.464);
     } else if (skin.id === 'svyatik_shaman') {
       const tunic = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.01, 0.37, 0.015, true, true),
+        buildKiwiOverlayLathe(0.01, 0.37, 0.018, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const tribalBelt = new THREE.Mesh(
@@ -1733,7 +1741,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       );
     } else if (skin.id === 'svyatik_pirate') {
       const corset = new THREE.Mesh(
-        buildKiwiOverlayLathe(-0.02, 0.37, 0.015, true, true),
+        buildKiwiOverlayLathe(-0.02, 0.37, 0.018, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const goldBelt = new THREE.Mesh(
@@ -1755,7 +1763,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       );
     } else if (skin.id === 'svyatik_dj') {
       const jacket = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.04, 0.375, 0.015, true, true),
+        buildKiwiOverlayLathe(0.04, 0.375, 0.018, true, true),
         makeOverlayMat(primaryMat.clone()),
       );
       const eqBelt = new THREE.Mesh(
@@ -1776,9 +1784,9 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
         0.464,
       );
     } else {
-      // svyatik_alien & any future Kiwi skin: contoured bio-suit chestplate + glowing waist belt + shortened cyber-skirt (+0.015)
+      // svyatik_alien & any future Kiwi skin: contoured bio-suit chestplate + glowing waist belt + shortened cyber-skirt (+0.018)
       const bioArmor = new THREE.Mesh(
-        buildKiwiOverlayLathe(0.0, 0.38, 0.015, true, true),
+        buildKiwiOverlayLathe(0.0, 0.38, 0.018, true, true),
         makeOverlayMat(secondaryMat.clone()),
       );
       const neonBelt = new THREE.Mesh(
@@ -1844,11 +1852,11 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const buildArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.name = side === -1 ? 'leftArm' : 'rightArm';
-    pivot.position.set(side * (isKiwi ? 0.43 : 0.52), 0.24, 0);
+    pivot.position.set(side * (isKiwi ? 0.398 : 0.342), 0.255, 0);
 
-    // Rounded shoulder cap smoothly bridged into torso (bare shoulder + off-shoulder sleeve for Kiwi base)
+    // Rounded shoulder cap strictly centered at pivot (0,0,0) and embedded ~28% into torso shoulder
     const shoulder = new THREE.Mesh(
-      new THREE.SphereGeometry(isKiwi ? 0.112 : 0.14, 14, 12),
+      new THREE.SphereGeometry(isKiwi ? 0.114 : 0.142, 16, 14),
       isOffShoulderKiwi ? skinMat : primaryMat,
     );
     shoulder.castShadow = true;
@@ -1910,9 +1918,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   // ===== LEFT & RIGHT LEG PIVOTS (origin at hip sockets) =====
   const isShorts = skin.id === 'yura_fat' || skin.id === 'yura_sport';
   const isSkirtKiwi = isKiwi;
-  const legGeo = isKiwi
-    ? new THREE.CylinderGeometry(0.128, 0.16, 0.38, 14)
-    : new THREE.CapsuleGeometry(0.145, 0.26, 6, 14);
+  const legGeo = new THREE.CapsuleGeometry(0.145, 0.33, 6, 14);
   const shoeUpperGeo = new THREE.CapsuleGeometry(0.155, 0.14, 6, 14);
   shoeUpperGeo.rotateX(Math.PI / 2);
   const shoeSoleGeo = new THREE.CapsuleGeometry(0.165, 0.16, 6, 14);
@@ -1924,46 +1930,48 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
   const buildLeg = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.name = side === -1 ? 'leftLeg' : 'rightLeg';
-    const legYOff = isSkirtKiwi ? -0.07 : 0;
-    pivot.position.set(side * (isKiwi ? 0.17 : 0.22), isSkirtKiwi ? 0.63 : 0.56, 0);
+    const legYOff = isSkirtKiwi ? -0.24 : -0.07;
+    pivot.position.set(side * (isKiwi ? 0.175 : 0.18), isSkirtKiwi ? 0.80 : 0.63, 0);
 
-    // Rounded hip cap so leg swing reveals zero gaps (hidden on Kiwi since LatheGeometry leg includes smooth rounded hip dome)
+    // Rounded hip joint ball centered strictly at hip socket so ±45° leg swing never reveals gaps
     const hipCapMat = isSkirtKiwi ? skinMat : secondaryMat;
     const hipCap = new THREE.Mesh(
-      new THREE.SphereGeometry(isKiwi ? 0.114 : 0.15, 16, 12),
+      new THREE.SphereGeometry(isKiwi ? 0.15 : 0.156, 18, 14),
       hipCapMat,
     );
-    hipCap.position.y = isSkirtKiwi ? 0.21 : -0.02;
-    hipCap.visible = !isSkirtKiwi;
+    hipCap.position.y = isSkirtKiwi ? 0.015 : 0;
+    hipCap.castShadow = true;
 
     if (isShorts) {
-      const shortGeo = new THREE.CylinderGeometry(0.158, 0.165, 0.19, 12);
+      const shortGeo = new THREE.CylinderGeometry(0.156, 0.165, 0.26, 14);
       const shortMesh = new THREE.Mesh(shortGeo, secondaryMat);
-      shortMesh.position.y = -0.11;
+      shortMesh.position.y = -0.145;
       shortMesh.castShadow = true;
       const shinGeo = new THREE.CapsuleGeometry(0.11, 0.18, 6, 12);
       const shinMesh = new THREE.Mesh(shinGeo, skinMat);
-      shinMesh.position.y = -0.27;
+      shinMesh.position.y = -0.34;
       shinMesh.castShadow = true;
       pivot.add(shortMesh, shinMesh);
     } else if (isSkirtKiwi) {
-      // Natural anatomical LatheGeometry leg: wider rounded upper thigh (~0.135) tapering smoothly to slim knee & ankle (~0.088)
+      // Full, shapely LatheGeometry leg (36 radial segments) re-centered on lifted hip pivot (y = 0.80)
+      // so upper thigh dome (0.108 -> world 0.908) nests smoothly inside pelvis/skirt without gaps
       const legProfilePts = [
-        new THREE.Vector2(0.081, -0.27),
-        new THREE.Vector2(0.086, -0.235),
-        new THREE.Vector2(0.095, -0.155),
-        new THREE.Vector2(0.096, -0.09),
-        new THREE.Vector2(0.093, -0.015),
-        new THREE.Vector2(0.114, 0.08),
-        new THREE.Vector2(0.132, 0.155),
-        new THREE.Vector2(0.136, 0.2),
-        new THREE.Vector2(0.114, 0.235),
-        new THREE.Vector2(0.008, 0.252),
+        new THREE.Vector2(0.082, -0.45),
+        new THREE.Vector2(0.088, -0.41),
+        new THREE.Vector2(0.102, -0.325),
+        new THREE.Vector2(0.105, -0.265),
+        new THREE.Vector2(0.11, -0.195),
+        new THREE.Vector2(0.148, -0.115),
+        new THREE.Vector2(0.182, -0.045),
+        new THREE.Vector2(0.19, 0.005),
+        new THREE.Vector2(0.165, 0.055),
+        new THREE.Vector2(0.112, 0.092),
+        new THREE.Vector2(0.01, 0.108),
       ];
-      const legSplinePts = new THREE.SplineCurve(legProfilePts).getPoints(24);
-      legSplinePts[0].set(0.081, -0.27);
-      legSplinePts[legSplinePts.length - 1].set(0.008, 0.252);
-      const legRadialSegs = 28;
+      const legSplinePts = new THREE.SplineCurve(legProfilePts).getPoints(32);
+      legSplinePts[0].set(0.082, -0.45);
+      legSplinePts[legSplinePts.length - 1].set(0.01, 0.108);
+      const legRadialSegs = 36;
       const bareLegGeo = new THREE.LatheGeometry(legSplinePts, legRadialSegs, Math.PI, Math.PI * 2);
       bareLegGeo.computeVertexNormals();
       weldLatheSeamNormals(bareLegGeo, legRadialSegs, legSplinePts.length);
@@ -1973,14 +1981,14 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
 
       const sockMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
       const shortSock = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.102, 0.08, 16),
+        new THREE.CylinderGeometry(0.092, 0.104, 0.08, 20),
         sockMat,
       );
       shortSock.position.y = -0.215 + legYOff;
       shortSock.castShadow = true;
 
       const sockCuff = new THREE.Mesh(
-        new THREE.TorusGeometry(0.089, 0.011, 8, 16),
+        new THREE.TorusGeometry(0.091, 0.011, 8, 20),
         sockMat,
       );
       sockCuff.rotation.x = Math.PI / 2;
@@ -1989,7 +1997,7 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       pivot.add(bareLeg, shortSock, sockCuff);
     } else {
       const leg = new THREE.Mesh(legGeo, secondaryMat);
-      leg.position.y = -0.21;
+      leg.position.y = -0.245;
       leg.castShadow = true;
       leg.add(makeOutlineShell(legGeo, 1.06));
       pivot.add(leg);
@@ -2423,24 +2431,24 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       );
       rightCheek.scale.copy(leftCheek.scale);
 
-      const shoulderTorsoX = 0.32 * kiwiScaleX;
-      const shoulderRadius = 0.112 * currentLimb;
-      const armX = shoulderTorsoX + shoulderRadius + 0.008 * currentLimb;
+      const shoulderTorsoX = 0.324 * kiwiScaleX;
+      const shoulderRadius = 0.114 * currentLimb;
+      const armX = shoulderTorsoX + shoulderRadius * 0.72;
       leftArm.position.x = -armX;
       rightArm.position.x = armX;
       leftArm.scale.set(currentLimb, 1, currentLimb);
       rightArm.scale.set(currentLimb, 1, currentLimb);
 
-      const pauldronScale = Math.min(1.45, 0.82 + gainNorm * 0.16);
+      const pauldronScale = Math.min(1.5, 0.86 + gainNorm * 0.18);
       for (const anchor of pauldronAnchors) {
-        anchor.mesh.position.x = anchor.side * (armX + 0.008);
+        anchor.mesh.position.x = anchor.side * (armX - 0.028 * currentLimb);
         anchor.mesh.scale.setScalar(pauldronScale);
       }
 
       leftLeg.scale.set(currentLimb, 1, currentLimb);
       rightLeg.scale.set(currentLimb, 1, currentLimb);
-      leftLeg.position.x = -(0.17 + Math.max(0, currentLimb - 0.9) * 0.12);
-      rightLeg.position.x = 0.17 + Math.max(0, currentLimb - 0.9) * 0.12;
+      leftLeg.position.x = -(0.175 + Math.max(0, currentLimb - 0.9) * 0.19);
+      rightLeg.position.x = 0.175 + Math.max(0, currentLimb - 0.9) * 0.19;
 
       shadowDisc.scale.setScalar(0.76 + gainNorm * 0.42);
       const bellyBackZ = bellyMesh.position.z - 0.255 * kiwiScaleZ;
@@ -2483,18 +2491,19 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
     leftCheek.scale.set(stats.cheekScale * 1.1, stats.cheekScale * 0.85, stats.cheekScale * 0.75);
     rightCheek.scale.set(stats.cheekScale * 1.1, stats.cheekScale * 0.85, stats.cheekScale * 0.75);
 
-    // Mount shoulders strictly outside torso sides with visible clearance gap at any weight
-    const bellyRadiusX = BASE_BELLY_R * bellyWidthRatio * currentBelly;
-    const shoulderRadius = 0.14 * currentLimb;
-    const armX = bellyRadiusX + shoulderRadius + 0.024 * currentLimb;
+    // Embed shoulder ball ~28% into torso shoulder slice so arms attach cleanly at any weight (60..300+ kg)
+    const torsoShoulderSlice = 0.798;
+    const torsoShoulderRadius = BASE_BELLY_R * bellyWidthRatio * currentBelly * torsoShoulderSlice;
+    const shoulderRadius = 0.142 * currentLimb;
+    const armX = torsoShoulderRadius + shoulderRadius * 0.72;
     leftArm.position.x = -armX;
     rightArm.position.x = armX;
     leftArm.scale.set(currentLimb, 1, currentLimb);
     rightArm.scale.set(currentLimb, 1, currentLimb);
 
-    const pauldronScale = Math.min(1.45, 0.92 + (currentBelly - 0.8) * 0.15);
+    const pauldronScale = Math.min(1.5, 0.95 + (currentBelly - 0.8) * 0.16);
     for (const anchor of pauldronAnchors) {
-      anchor.mesh.position.x = anchor.side * (armX + 0.012);
+      anchor.mesh.position.x = anchor.side * (armX - 0.03 * currentLimb);
       anchor.mesh.scale.setScalar(pauldronScale);
     }
 
@@ -2965,8 +2974,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       rightLeg.rotation.x = -swing;
       leftArm.rotation.x = -swing * 0.9;
       rightArm.rotation.x = swing * 0.9;
-      leftArm.rotation.z = -0.22;
-      rightArm.rotation.z = 0.22;
+      leftArm.rotation.z = -0.25;
+      rightArm.rotation.z = 0.25;
       torso.position.y = BASE_TORSO_Y + Math.abs(Math.cos(gaitPhase)) * 0.085;
       torso.rotation.x = 0.14 * moveSpeedRatio;
       torso.rotation.z = Math.cos(gaitPhase) * 0.06;
@@ -3016,8 +3025,8 @@ export function buildPlayerRig(skin: SkinDef): PlayerRig {
       rightLeg.rotation.x = THREE.MathUtils.damp(rightLeg.rotation.x, 0, 10, dt);
       leftArm.rotation.x = THREE.MathUtils.damp(leftArm.rotation.x, Math.sin(time * 2.1) * 0.08, 10, dt);
       rightArm.rotation.x = THREE.MathUtils.damp(rightArm.rotation.x, -Math.sin(time * 2.1) * 0.08, 10, dt);
-      leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, -0.2 - breath * 0.05, 10, dt);
-      rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, 0.2 + breath * 0.05, 10, dt);
+      leftArm.rotation.z = THREE.MathUtils.damp(leftArm.rotation.z, -0.24 - breath * 0.05, 10, dt);
+      rightArm.rotation.z = THREE.MathUtils.damp(rightArm.rotation.z, 0.24 + breath * 0.05, 10, dt);
       head.rotation.y = THREE.MathUtils.damp(head.rotation.y, Math.sin(time * 1.25) * 0.14, 8, dt);
       head.rotation.z = THREE.MathUtils.damp(head.rotation.z, Math.cos(time * 1.4) * 0.06, 8, dt);
       head.rotation.x = THREE.MathUtils.damp(head.rotation.x, breath * 0.04, 8, dt);
@@ -3207,14 +3216,14 @@ function addShoulderPauldrons(
   trimMat: THREE.Material,
   anchors?: Array<{ mesh: THREE.Object3D; side: -1 | 1 }>,
 ) {
-  const padGeo = new THREE.SphereGeometry(0.18, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6);
-  const trimGeo = new THREE.TorusGeometry(0.175, 0.025, 8, 18);
+  const padGeo = new THREE.SphereGeometry(0.182, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const trimGeo = new THREE.TorusGeometry(0.176, 0.025, 8, 18);
   trimGeo.rotateX(Math.PI / 2);
 
   for (const side of [-1, 1] as const) {
     const pad = new THREE.Mesh(padGeo, mat);
-    pad.position.set(side * 0.49, 0.34, 0);
-    pad.rotation.z = -side * 0.32;
+    pad.position.set(side * 0.315, 0.28, 0);
+    pad.rotation.z = -side * 0.28;
     const trim = new THREE.Mesh(trimGeo, trimMat);
     trim.position.y = 0.02;
     pad.add(trim);
@@ -4212,10 +4221,10 @@ function addSkinAccessory(
         head.add(ray);
       }
 
-      // Flat bevelled Sun Crest medallion flush on sculpted golden cuirass (snug against Kiwi's slim chest)
+      // Flat bevelled Sun Crest medallion flush on sculpted golden cuirass (snug against Kiwi's dual-lobe chest)
       const crestPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.024, 16), sunMat);
       crestPlate.rotation.x = Math.PI / 2 - 0.1;
-      crestPlate.position.set(0, 0.195, 0.354);
+      crestPlate.position.set(0, 0.195, 0.33);
       const crestGem = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.052, 0),
         makeOverlayMat(
@@ -4226,7 +4235,7 @@ function addSkinAccessory(
           }),
         ),
       );
-      crestGem.position.set(0, 0.195, 0.366);
+      crestGem.position.set(0, 0.195, 0.342);
       crestGem.scale.z = 0.32;
       bellyMesh.add(crestPlate, crestGem);
       addShoulderPauldrons(torso, primaryMat, sunMat, pauldronAnchors);
@@ -5665,6 +5674,16 @@ export function buildArena(
     const heliBodyMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35, metalness: 0.25 });
     const heliGlassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, roughness: 0.15, metalness: 0.4 });
     const rotorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 });
+    const skidMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
+    const searchBulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const searchBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
     const helis: Array<{
       group: THREE.Group;
       mainRotor: THREE.Group;
@@ -5685,6 +5704,26 @@ export function buildArena(
       tail.rotation.z = Math.PI / 2;
       tail.position.set(-1.8, 0.18, 0);
 
+      // Landing skids for grounded silhouette clarity
+      for (const s of [-1, 1] as const) {
+        const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 8), skidMat);
+        skid.rotation.z = Math.PI / 2;
+        skid.position.set(0.05, -0.82, s * 0.52);
+        hg.add(skid);
+      }
+
+      // Nose searchlight pod + visible translucent spotlight cone aimed down toward arena perimeter
+      const lightPod = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), searchBulbMat);
+      lightPod.position.set(0.78, -0.58, 0);
+      const beamLen = 7.6;
+      const beamCone = new THREE.Mesh(new THREE.ConeGeometry(2.1, beamLen, 18, 1, true), searchBeamMat);
+      beamCone.position.set(0, -beamLen * 0.5, 0);
+      const beamPivot = new THREE.Group();
+      beamPivot.position.set(0.78, -0.58, 0);
+      beamPivot.rotation.z = 0.24;
+      beamPivot.rotation.x = i === 0 ? -0.34 : 0.34;
+      beamPivot.add(beamCone);
+
       const mainRotor = new THREE.Group();
       mainRotor.position.set(0, 0.92, 0);
       const bladeA = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.05, 0.22), rotorMat);
@@ -5696,16 +5735,16 @@ export function buildArena(
       const tBlade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 0.05), rotorMat);
       tailRotor.add(tBlade);
 
-      hg.add(cabin, glass, tail, mainRotor, tailRotor);
+      hg.add(cabin, glass, tail, lightPod, beamPivot, mainRotor, tailRotor);
       hg.scale.setScalar(1.35);
       surroundGroup.add(hg);
       helis.push({
         group: hg,
         mainRotor,
         tailRotor,
-        radius: 26 + i * 7,
-        speed: i === 0 ? 0.34 : -0.26,
-        y: 8.5 + i * 3.8,
+        radius: 16.4 + i * 3.8,
+        speed: i === 0 ? 0.38 : -0.3,
+        y: 5.8 + i * 2.5,
         offset: i * 2.5,
       });
     }
@@ -5714,12 +5753,12 @@ export function buildArena(
     animatedProps.push((t, dt) => {
       heliSoundCd -= dt;
       for (const h of helis) {
-        const rad = h.radius * orbitRadiusScale;
+        const rad = dualPlatformsGroup.visible ? (h.radius + 9.6) * orbitRadiusScale : h.radius;
         const ang = t * h.speed + h.offset;
-        h.group.position.set(Math.cos(ang) * rad, h.y + Math.sin(t * 2 + h.offset) * 0.4, Math.sin(ang) * rad);
+        h.group.position.set(Math.cos(ang) * rad, h.y + Math.sin(t * 2 + h.offset) * 0.35, Math.sin(ang) * rad);
         h.group.rotation.y = -ang + (h.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
-        h.mainRotor.rotation.y += dt * 26;
-        h.tailRotor.rotation.z += dt * 30;
+        h.mainRotor.rotation.y += dt * 28;
+        h.tailRotor.rotation.z += dt * 32;
       }
       if (heliSoundCd <= 0) {
         heliSoundCd = 9 + Math.random() * 5;

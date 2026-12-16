@@ -101,7 +101,7 @@ export const jaDict: TranslationDict = {
   },
   shopLabels: {
     coins: 'コイン', buy: '購入', buyCaps: '購入', select: '選択', selected: '選択中', owned: '所持済み',
-    skinsTab: 'スキン', mapsTab: 'マップ', shopTitle: 'スキンショップ', titleLocker: 'ロッカー', titleShop: 'ショップ', titleMaps: 'マップショップ',
+    skinsTab: 'スキン', mapsTab: 'マップ', shopTitle: 'スキンショップ', titleLocker: 'ロッカー', titleShop: 'ショップ', titleMaps: '🗺️ マップ選択',
     skinsSubTab: 'スキン', cosmeticsSubTab: 'アクセサリー', emotesSubTab: 'エモート', dancesSubTab: 'ダンス＆エモート', endAnimsSubTab: '勝敗演出', trailsSubTab: 'トレイル', petsSubTab: 'ペット',
     petsHint: 'ロビー・対戦・表彰台についてくる3Dペットを選ぼう！',
     petCalendarOnlyBadge: '7日目報酬', petIndexOnlyBadge: '図鑑100%', petEquippedLabel: '同行中',
@@ -316,7 +316,7 @@ export const jaDict: TranslationDict = {
     mottoEmpty: '未設定', mottoEditBtn: '編集', mottoSaveBtn: '保存', mottoCancelBtn: 'キャンセル', giftMaxBtn: '最大',
   },
   lobby: {
-    onlinePlayersPrefix: 'オンライン中:', onlinePlayersSuffix: '人', profileHint: 'プロフィール', casesBtn: 'ケース',
+    onlinePlayersPrefix: 'オンライン中:', onlinePlayersSuffix: '人', inGameCountSuffix: 'プレイ中', profileHint: 'プロフィール', casesBtn: 'ケース',
     difficultyLabel: '難易度', difficultyEasy: 'イージー', difficultyMedium: 'ノーマル', difficultyHard: 'ハード',
     fightersBtn: 'ファイター', shopBtn: 'ショップ', indexBtn: '図鑑', questsBtn: 'クエスト', clansBtn: 'クラン', friendsBtn: 'フレンド',
     recordsBtn: 'ランキング', rewardsBtn: 'ログボ', promoBtn: 'コード', wheelBtn: 'ルーレット', tutorialBtn: 'チュートリアル', settingsBtn: '設定',
@@ -324,10 +324,11 @@ export const jaDict: TranslationDict = {
     clickCharacterHint: 'キャラをクリック', leagueExclusiveBadge: 'マスターリーグ (2000+ 🏆)',
     hintArrows: '矢印', hintMove: '移動', hintJump: 'ジャンプ', hintDash: 'ダッシュ / 右クリック', hintPause: 'ポーズ',
     mainPlayBtn: 'プレイ >>>',
-    modePickerTitle: 'モード＆マップ選択',
+    modePickerTitle: 'モード選択',
     casualModeTitle: '通常モード',
     onlineModeTitle: 'オンライン 1v1–4v4',
     changeMapBtn: 'マップ選択',
+    clickToChangeMap: 'タップしてマップ変更',
   },
   auth: {
     titleRegister: 'アカウント作成', titleLogin: 'ログイン', subtitle: 'セーブデータ・フレンド・世界ランキングをクラウド保存',

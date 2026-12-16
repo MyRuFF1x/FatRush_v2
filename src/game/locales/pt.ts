@@ -101,7 +101,7 @@ export const ptDict: TranslationDict = {
   },
   shopLabels: {
     coins: 'Moedas', buy: 'Comprar', buyCaps: 'COMPRAR', select: 'Selecionar', selected: 'Selecionado', owned: 'Adquirido',
-    skinsTab: 'Skins', mapsTab: 'Mapas', shopTitle: 'LOJA DE SKINS', titleLocker: 'CACIFO', titleShop: 'LOJA', titleMaps: 'LOJA DE MAPAS',
+    skinsTab: 'Skins', mapsTab: 'Mapas', shopTitle: 'LOJA DE SKINS', titleLocker: 'CACIFO', titleShop: 'LOJA', titleMaps: '🗺️ ESCOLHER MAPA',
     skinsSubTab: 'Skins', cosmeticsSubTab: 'Acessórios', emotesSubTab: 'Emotes', dancesSubTab: 'Danças & Emotes', endAnimsSubTab: 'Vitória / Derrota', trailsSubTab: 'Rastos', petsSubTab: 'Mascotes',
     petsHint: 'Escolhe uma mascote 3D animada para te acompanhar no lobby, combate e pódio!',
     petCalendarOnlyBadge: 'Dia 7 Calendário', petIndexOnlyBadge: 'Índice 100%', petEquippedLabel: 'Ativo',
@@ -316,7 +316,7 @@ export const ptDict: TranslationDict = {
     mottoEmpty: 'Sem estado', mottoEditBtn: 'Editar', mottoSaveBtn: 'Guardar', mottoCancelBtn: 'Cancelar', giftMaxBtn: 'MÁX',
   },
   lobby: {
-    onlinePlayersPrefix: 'Online agora:', onlinePlayersSuffix: 'jogadores', profileHint: 'Perfil', casesBtn: 'CAIXAS',
+    onlinePlayersPrefix: 'Online agora:', onlinePlayersSuffix: 'jogadores', inGameCountSuffix: 'em jogo', profileHint: 'Perfil', casesBtn: 'CAIXAS',
     difficultyLabel: 'Dificuldade', difficultyEasy: 'Fácil', difficultyMedium: 'Média', difficultyHard: 'Difícil',
     fightersBtn: 'LUTADORES', shopBtn: 'LOJA', indexBtn: 'ÍNDICE', questsBtn: 'MISSÕES', clansBtn: 'CLÃS', friendsBtn: 'AMIGOS',
     recordsBtn: 'RECORDES', rewardsBtn: 'PRÉMIOS', promoBtn: 'CÓDIGOS', wheelBtn: 'ROLETA', tutorialBtn: 'TUTORIAL', settingsBtn: 'DEFINIÇÕES',
@@ -324,10 +324,11 @@ export const ptDict: TranslationDict = {
     clickCharacterHint: 'Clica no lutador', leagueExclusiveBadge: 'Liga Mestre (2000+ 🏆)',
     hintArrows: 'Setas', hintMove: 'Mover', hintJump: 'Saltar', hintDash: 'Arranque / Botão Dir.', hintPause: 'Pausa',
     mainPlayBtn: 'JOGAR >>>',
-    modePickerTitle: 'ESCOLHER MODO E MAPA',
+    modePickerTitle: 'ESCOLHER MODO',
     casualModeTitle: 'Modo Normal',
     onlineModeTitle: 'Online 1v1–4v4',
     changeMapBtn: 'Escolher Mapa',
+    clickToChangeMap: 'Clique para trocar mapa',
   },
   auth: {
     titleRegister: 'CRIAR CONTA', titleLogin: 'INICIAR SESSÃO', subtitle: 'Progresso na nuvem, amigos e ranking mundial FAT RUSH',

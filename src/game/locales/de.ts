@@ -154,7 +154,7 @@ export const deDict: TranslationDict = {
   },
   shopLabels: {
     coins: 'Münzen', buy: 'Kaufen', buyCaps: 'KAUFEN', select: 'Wählen', selected: 'Gewählt', owned: 'Im Besitz',
-    skinsTab: 'Skins', mapsTab: 'Karten', shopTitle: 'SKIN-SHOP', titleLocker: 'SPIND', titleShop: 'SHOP', titleMaps: 'KARTEN-SHOP',
+    skinsTab: 'Skins', mapsTab: 'Karten', shopTitle: 'SKIN-SHOP', titleLocker: 'SPIND', titleShop: 'SHOP', titleMaps: '🗺️ KARTE WÄHLEN',
     skinsSubTab: 'Skins', cosmeticsSubTab: 'Accessoires', emotesSubTab: 'Emotes', dancesSubTab: 'Tänze & Emotes', endAnimsSubTab: 'Sieg / Niederlage', trailsSubTab: 'Spuren', petsSubTab: 'Haustiere',
     petsHint: 'Wähle ein animiertes 3D-Haustier für Lobby, Kampf und Siegerpodest!',
     petCalendarOnlyBadge: 'Tag 7 Kalender', petIndexOnlyBadge: 'Index 100%', petEquippedLabel: 'Aktiv',
@@ -419,7 +419,7 @@ export const deDict: TranslationDict = {
     mottoEmpty: 'Kein Status', mottoEditBtn: 'Bearbeiten', mottoSaveBtn: 'Speichern', mottoCancelBtn: 'Abbrechen', giftMaxBtn: 'MAX',
   },
   lobby: {
-    onlinePlayersPrefix: 'Jetzt online:', onlinePlayersSuffix: 'Spieler', profileHint: 'Profil', casesBtn: 'KISTEN',
+    onlinePlayersPrefix: 'Jetzt online:', onlinePlayersSuffix: 'Spieler', inGameCountSuffix: 'im Spiel', profileHint: 'Profil', casesBtn: 'KISTEN',
     difficultyLabel: 'Schwierigkeit', difficultyEasy: 'Leicht', difficultyMedium: 'Mittel', difficultyHard: 'Schwer',
     fightersBtn: 'KÄMPFER', shopBtn: 'SHOP', indexBtn: 'INDEX', questsBtn: 'QUESTS', clansBtn: 'CLANS', friendsBtn: 'FREUNDE',
     recordsBtn: 'REKORDE', rewardsBtn: 'BELOHNUNGEN', promoBtn: 'PROMOCODES', wheelBtn: 'GLÜCKSRAD', tutorialBtn: 'TUTORIAL', settingsBtn: 'EINSTELLUNGEN',
@@ -427,10 +427,11 @@ export const deDict: TranslationDict = {
     clickCharacterHint: 'Kämpfer anklicken', leagueExclusiveBadge: 'Meister-Liga (2000+ 🏆)',
     hintArrows: 'Pfeile', hintMove: 'Bewegen', hintJump: 'Springen', hintDash: 'Sprint / RMT', hintPause: 'Pause',
     mainPlayBtn: 'SPIELEN >>>',
-    modePickerTitle: 'MODUS & KARTE WÄHLEN',
+    modePickerTitle: 'MODUS WÄHLEN',
     casualModeTitle: 'Normaler Modus',
     onlineModeTitle: 'Online 1v1–4v4',
     changeMapBtn: 'Karte wählen',
+    clickToChangeMap: 'Klicken zum Ändern',
   },
   auth: {
     titleRegister: 'KONTO ERSTELLEN', titleLogin: 'ANMELDEN', subtitle: 'Cloud-Speicher für Fortschritt, Freunde & FAT RUSH Weltrangliste',

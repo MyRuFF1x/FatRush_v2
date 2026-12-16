@@ -38,9 +38,10 @@ import { WheelModal } from './components/WheelModal';
 import { AudioEngine } from './game/Audio';
 import { ACHIEVEMENTS, DEFAULT_KEYBINDINGS, GAME_CONSTANTS, SKINS } from './game/data';
 import {
+  clearRtdbPresence,
+  createEmptyLivePresenceCounts,
   deleteUserAccount,
   dismissLobbyInvite,
-  fetchOnlinePlayersCount,
   heartbeatPresence,
   logoutCloudSession,
   readLocalDeviceLock,
@@ -50,8 +51,10 @@ import {
   subscribeClanInvites,
   subscribeIncomingFriendRequests,
   subscribeLobbyInvites,
+  subscribeRtdbPresenceCounts,
   subscribeUnreadDirectMessages,
   syncProfileToCloud,
+  syncRtdbPresence,
   tryAutoLoginCloudAccount,
   updatePlayerStatusMotto,
 } from './game/FirebaseService';
@@ -129,6 +132,7 @@ import {
   KeyAction,
   Language,
   LeaguePromotionInfo,
+  LivePresenceCounts,
   LobbyInviteItem,
   MapId,
   MatchDurationSec,
@@ -141,6 +145,8 @@ import {
   ProjectedBossTag,
   ProjectedMainLobbyTag,
   ProjectedPlayerTag,
+  RtdbPresenceMode,
+  RtdbPresenceSubMode,
   RunSummary,
   SaveData,
   TeamFormat,
@@ -294,7 +300,14 @@ export default function App() {
     } | null;
   } | null>(null);
   const [chatPeerNickname, setChatPeerNickname] = useState<string | null>(null);
-  const [onlinePlayersCount, setOnlinePlayersCount] = useState<number>(1);
+  const [livePresence, setLivePresence] = useState<LivePresenceCounts>(() => ({
+    ...createEmptyLivePresenceCounts(),
+    totalOnline: 1,
+  }));
+  const [pendingSearchTarget, setPendingSearchTarget] = useState<{
+    mode: 'ranked' | 'online';
+    subMode: TeamFormat;
+  } | null>(null);
   const [unreadDmState, setUnreadDmState] = useState<{
     total: number;
     bySender: Record<string, number>;
@@ -1048,22 +1061,69 @@ export default function App() {
     };
   }, [cloudNickLower, cloudNick]);
 
-  // Poll live online player count every 45s while in title lobby
+  // Subscribe to real-time RTDB presence/{sessionId} counts across all modes & subModes (zero Firestore cost)
   useEffect(() => {
-    let active = true;
-    const refreshCount = () => {
-      if (document.hidden) return;
-      void fetchOnlinePlayersCount().then((cnt) => {
-        if (active) setOnlinePlayersCount(cnt);
-      });
+    const unsub = subscribeRtdbPresenceCounts((counts) => {
+      setLivePresence(counts);
+    });
+    const onUnload = () => {
+      clearRtdbPresence();
     };
-    refreshCount();
-    const id = window.setInterval(refreshCount, 45_000);
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
     return () => {
-      active = false;
-      window.clearInterval(id);
+      window.removeEventListener('pagehide', onUnload);
+      window.removeEventListener('beforeunload', onUnload);
+      unsub();
+      clearRtdbPresence();
     };
   }, []);
+
+  // Sync current player's lightweight { mode, subMode, updatedAt } to RTDB presence/{sessionId}
+  useEffect(() => {
+    let mode: RtdbPresenceMode = 'lobby';
+    let subMode: RtdbPresenceSubMode = null;
+
+    if (
+      gameState === 'online_lobby' ||
+      gameState === 'online_playing' ||
+      gameState === 'online_podium' ||
+      gameState === 'online_results'
+    ) {
+      if (onlineRoom?.matchType === 'ranked') {
+        mode = 'ranked';
+        subMode = onlineRoom.teamFormat === '2v2' ? '2v2' : '1v1';
+      } else if (onlineRoom) {
+        mode = 'online';
+        subMode = onlineRoom.teamFormat;
+      } else if (pendingSearchTarget) {
+        mode = pendingSearchTarget.mode;
+        subMode = pendingSearchTarget.subMode;
+      } else {
+        mode = 'online';
+        subMode = null;
+      }
+    } else if (pendingSearchTarget) {
+      mode = pendingSearchTarget.mode;
+      subMode = pendingSearchTarget.subMode;
+    } else if (
+      gameState === 'playing' ||
+      gameState === 'paused' ||
+      gameState === 'podium' ||
+      gameState === 'gameover'
+    ) {
+      mode = save.selectedMode === 'special' ? 'special' : 'classic';
+      subMode = null;
+    }
+
+    syncRtdbPresence(mode, subMode);
+  }, [
+    gameState,
+    save.selectedMode,
+    onlineRoom?.matchType,
+    onlineRoom?.teamFormat,
+    pendingSearchTarget,
+  ]);
 
   // Update online/in_lobby presence only on login or when entering/leaving an online room
   useEffect(() => {
@@ -1260,6 +1320,7 @@ export default function App() {
       }
       setOnlineLoading(true);
       setOnlineError(null);
+      setPendingSearchTarget({ mode: 'ranked', subMode: fmt });
       const hostMap = cur.unlockedMaps.includes(cur.selectedMap) ? cur.selectedMap : 'kitchen';
       void (async () => {
         try {
@@ -1280,6 +1341,7 @@ export default function App() {
           setOnlineError('CONNECTION_FAILED');
           setActiveModal('online');
         } finally {
+          setPendingSearchTarget(null);
           setOnlineLoading(false);
         }
       })();
@@ -2017,7 +2079,8 @@ export default function App() {
           save={save}
           cloudNickname={cloudProfile?.nickname ?? null}
           mainLobbyTag={mainLobbyTag}
-          onlinePlayersCount={onlinePlayersCount}
+          onlinePlayersCount={Math.max(1, livePresence.totalOnline)}
+          livePresence={livePresence}
           unreadDmCount={unreadDmState.total}
           coinCounterOverride={
             resetAnimState
@@ -2088,6 +2151,7 @@ export default function App() {
         <OnlineFormatModal
           save={save}
           party={party}
+          livePresence={livePresence}
           initialRoomCode={inviteRoomCode}
           connected={firestoreConnected}
           pingMs={null}
@@ -2099,6 +2163,7 @@ export default function App() {
             AudioEngine.playClick();
             setOnlineLoading(true);
             setOnlineError(null);
+            setPendingSearchTarget({ mode: 'online', subMode: teamFormat });
             const hostMap = save.unlockedMaps.includes(save.selectedMap)
               ? save.selectedMap
               : 'kitchen';
@@ -2118,6 +2183,7 @@ export default function App() {
               } catch {
                 setOnlineError('CONNECTION_FAILED');
               } finally {
+                setPendingSearchTarget(null);
                 setOnlineLoading(false);
               }
             })();
@@ -2126,6 +2192,7 @@ export default function App() {
             AudioEngine.playClick();
             setOnlineLoading(true);
             setOnlineError(null);
+            setPendingSearchTarget({ mode: 'online', subMode: teamFormat });
             const hostMap = save.unlockedMaps.includes(save.selectedMap)
               ? save.selectedMap
               : 'kitchen';
@@ -2150,6 +2217,7 @@ export default function App() {
               } catch {
                 setOnlineError('CONNECTION_FAILED');
               } finally {
+                setPendingSearchTarget(null);
                 setOnlineLoading(false);
               }
             })();

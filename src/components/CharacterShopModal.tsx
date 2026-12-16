@@ -1682,33 +1682,57 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
                 const selected = save.selectedMap === mid;
                 const rarity = RARITY_COLORS[map.rarity];
                 const mapThumb = thumbsReady ? getMapThumbnail(mid) : null;
+                const diffStars =
+                  map.difficulty === 'easy'
+                    ? '⭐'
+                    : map.difficulty === 'medium'
+                      ? '⭐⭐'
+                      : '⭐⭐⭐';
+                const diffText =
+                  map.difficulty === 'easy'
+                    ? dict.lobby.difficultyEasy
+                    : map.difficulty === 'medium'
+                      ? dict.lobby.difficultyMedium
+                      : dict.lobby.difficultyHard;
+                const diffBadgeClass =
+                  map.difficulty === 'easy'
+                    ? 'bg-emerald-950/90 border-emerald-400/75 text-emerald-200'
+                    : map.difficulty === 'medium'
+                      ? 'bg-amber-950/90 border-amber-400/75 text-amber-200'
+                      : 'bg-rose-950/90 border-rose-400/75 text-rose-200';
 
                 return (
                   <div
                     key={mid}
-                    className={`rounded-2xl border-[3px] bg-gradient-to-b ${rarity.cardBg} ${rarity.cardGlow} ${
-                      selected ? 'border-emerald-300 ring-2 ring-emerald-400/70' : rarity.border
-                    } p-3 flex flex-col justify-between gap-2.5 overflow-hidden`}
+                    data-testid={`map-card-${mid}`}
+                    className={`group rounded-2xl border-[3px] bg-gradient-to-b ${rarity.cardBg} ${rarity.cardGlow} ${
+                      selected ? 'border-emerald-300 ring-2 ring-emerald-400/75' : rarity.border
+                    } p-3 flex flex-col justify-between gap-2.5 overflow-hidden transition`}
                   >
                     <div>
-                      <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-slate-950/60 h-28 mb-2.5">
+                      <div className="relative rounded-xl overflow-hidden border-2 border-white/30 bg-slate-950/60 h-36 sm:h-40 mb-2.5 shadow-inner">
                         {mapThumb ? (
                           <img
                             src={mapThumb}
                             alt={mapInfo.name}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
                           <div className="w-full h-full bg-slate-800/70" />
                         )}
                         <span
-                          className={`absolute top-2 right-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-full shadow ${rarity.badge}`}
+                          className={`absolute top-2 left-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-full border shadow ${diffBadgeClass}`}
+                        >
+                          {diffStars} {diffText}
+                        </span>
+                        <span
+                          className={`absolute top-2 right-2 text-[10px] font-black uppercase px-2 py-0.5 rounded-full border border-white/25 shadow ${rarity.badge}`}
                         >
                           {dict.shopLabels.rarities[map.rarity]}
                         </span>
                       </div>
 
-                      <div className="font-black text-base text-white drop-shadow">
+                      <div className="font-black text-base text-white drop-shadow leading-tight">
                         {mapInfo.name}
                       </div>
                       <div className="text-xs font-extrabold text-amber-200 mt-0.5">
@@ -1721,13 +1745,14 @@ export const CharacterShopModal: React.FC<CharacterShopModalProps> = ({
 
                     <button
                       type="button"
+                      data-testid={`map-action-${mid}`}
                       onClick={() => handleMapAction(mid, map.price, owned)}
                       className={`w-full py-2 px-3 rounded-xl border-b-4 font-black text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-1.5 cursor-pointer transition active:translate-y-0.5 ${
                         selected
                           ? 'bg-gradient-to-b from-emerald-300 to-green-600 border-b-emerald-800 text-slate-950'
                           : owned
-                            ? 'bg-gradient-to-b from-sky-300 to-blue-600 border-b-blue-900 text-white'
-                            : 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-b-amber-800 text-slate-950'
+                            ? 'bg-gradient-to-b from-sky-300 to-blue-600 border-b-blue-900 text-white hover:brightness-110'
+                            : 'bg-gradient-to-b from-yellow-300 via-amber-400 to-orange-500 border-b-amber-800 text-slate-950 hover:brightness-105'
                       }`}
                     >
                       {selected ? (

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowUpDown,
   Award,
   BookOpen,
   Box,
@@ -50,11 +51,13 @@ import {
   EmoteAnimId,
   GameMode,
   Language,
+  LivePresenceCounts,
   LobbyInviteItem,
   PartyState,
   ProjectedMainLobbyTag,
   SaveData,
 } from '../game/types';
+import { createEmptyLivePresenceCounts } from '../game/FirebaseService';
 
 type LobbyModalKey =
   | 'characters'
@@ -75,6 +78,7 @@ interface TitleLobbyProps {
   cloudNickname?: string | null;
   mainLobbyTag?: ProjectedMainLobbyTag | null;
   onlinePlayersCount?: number;
+  livePresence?: LivePresenceCounts;
   unreadDmCount?: number;
   coinCounterOverride?: { value: number; resetting: boolean } | null;
   pendingFriendRequestsCount?: number;
@@ -120,6 +124,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   cloudNickname,
   mainLobbyTag,
   onlinePlayersCount = 1,
+  livePresence,
   unreadDmCount = 0,
   coinCounterOverride,
   pendingFriendRequestsCount = 0,
@@ -147,6 +152,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
   onOpenModal,
 }) => {
   const dict = TRANSLATIONS[save.language];
+  const presence = livePresence ?? createEmptyLivePresenceCounts();
+  const displayTotalOnline = Math.max(1, livePresence ? presence.totalOnline : onlinePlayersCount);
   const modes: GameMode[] = ['endless', 'special'];
   const rankedFmt: '1v1' | '2v2' = save.rankedFormat === '2v2' ? '2v2' : '1v1';
   const [thumbsReady, setThumbsReady] = useState(false);
@@ -464,8 +471,8 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/90 border border-emerald-400/60 text-[10px] sm:text-[11px] font-black text-emerald-200 shadow"
               >
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <span className="truncate">
-                  {onlinePlayersCount} {dict.lobby.onlinePlayersSuffix}
+                <span className="truncate tabular-nums">
+                  {displayTotalOnline} {dict.lobby.onlinePlayersSuffix}
                 </span>
               </div>
               {activeSkinName && (
@@ -527,10 +534,29 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             data-tutorial-id="modes"
             className="bg-slate-950/90 border-2 border-slate-600/70 border-b-4 border-b-slate-950 rounded-2xl p-2 flex flex-col gap-1.5 shadow-xl"
           >
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-300 flex items-center gap-1">
+                <Swords className="w-3 h-3 text-amber-300" />
+                <span>{dict.lobby.modePickerTitle}</span>
+              </span>
+              <button
+                type="button"
+                data-testid="open-mode-picker-btn"
+                onMouseEnter={playHoverSound}
+                onClick={() => {
+                  AudioEngine.playClick();
+                  setModePickerOpen(true);
+                }}
+                className="px-2 py-0.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-[9px] font-black uppercase tracking-wider text-amber-300 cursor-pointer transition"
+              >
+                {dict.shopLabels.select}
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {modes.map((m) => {
                 const active = !onlineModeSelected && save.selectedMode === m;
                 const isSpecial = m === 'special';
+                const modeLiveCount = isSpecial ? presence.specialCount : presence.classicCount;
                 return (
                   <button
                     key={m}
@@ -538,7 +564,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                     data-testid={`mode-btn-${m}`}
                     onMouseEnter={playHoverSound}
                     onClick={() => onSelectMode(m)}
-                    className={`relative px-1.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
+                    className={`relative px-1.5 pt-1 pb-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex flex-col items-center justify-between gap-1 text-center min-h-[54px] ${
                       active
                         ? isSpecial
                           ? 'bg-gradient-to-b from-fuchsia-300 via-purple-500 to-indigo-700 border-fuchsia-200/80 border-b-purple-950 text-white shadow-lg ring-1 ring-amber-200/80'
@@ -548,9 +574,20 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                           : 'bg-gradient-to-b from-slate-800 to-slate-900 border-slate-600/80 border-b-slate-950 text-slate-200 hover:brightness-115'
                     }`}
                   >
-                    {isSpecial && save.specialChallenge?.completed && (
-                      <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0 stroke-[3]" />
-                    )}
+                    <div className="w-full flex items-center justify-between gap-1">
+                      {isSpecial && save.specialChallenge?.completed ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0 stroke-[3]" />
+                      ) : (
+                        <span />
+                      )}
+                      <span
+                        data-testid={`inline-live-count-${isSpecial ? 'special' : 'classic'}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/50 text-[9px] font-black text-emerald-200 tabular-nums leading-none shadow-sm"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <span>{modeLiveCount}</span>
+                      </span>
+                    </div>
                     <span className="break-words">{dict.modes[m].name}</span>
                   </button>
                 );
@@ -564,13 +601,22 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   if (onSelectOnlineMode) onSelectOnlineMode();
                   else onOpenOnline();
                 }}
-                className={`relative px-1.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex items-center justify-center gap-1 text-center ${
+                className={`relative px-1.5 pt-1 pb-1.5 rounded-xl text-[10px] sm:text-[11px] font-black uppercase tracking-wide leading-[1.15] border border-b-[3px] transition cursor-pointer flex flex-col items-center justify-between gap-1 text-center min-h-[54px] ${
                   onlineModeSelected
                     ? 'bg-gradient-to-b from-sky-300 via-sky-400 to-blue-600 border-sky-100 border-b-blue-900 text-white shadow-lg ring-1 ring-sky-200/80'
                     : 'bg-gradient-to-b from-slate-800 to-slate-900 border-sky-500/45 border-b-slate-950 text-sky-200 hover:brightness-115'
                 }`}
               >
-                <Users className="w-3.5 h-3.5 shrink-0" />
+                <div className="w-full flex items-center justify-between gap-1">
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span
+                    data-testid="inline-live-count-online"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/50 text-[9px] font-black text-emerald-200 tabular-nums leading-none shadow-sm"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span>{presence.onlineTotal}</span>
+                  </span>
+                </div>
                 <span className="break-words">{dict.lobby.onlineModeTitle}</span>
               </button>
             </div>
@@ -601,40 +647,62 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                     {dict.modes.ranked.name}
                   </span>
                 </div>
+                <span
+                  data-testid="inline-live-count-ranked"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/50 text-[9px] font-black text-emerald-200 tabular-nums shrink-0 shadow-sm"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                  <span>
+                    {presence.rankedTotal} {dict.lobby.inGameCountSuffix}
+                  </span>
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-black text-purple-100 truncate">
+                  {leagueProg.current.badgeIcon} {dict.leagues.names[leagueProg.current.id]} ·{' '}
+                  <span className="text-amber-300 tabular-nums">
+                    🏆 {leagueProg.trophies}
+                    {leagueProg.next ? ` / ${leagueProg.next.minTrophies}` : ''}
+                  </span>
+                </span>
                 <div
                   className="flex items-center bg-slate-950/85 border border-amber-300/60 rounded-lg p-0.5 gap-0.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {(['1v1', '2v2'] as const).map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      data-testid={`lobby-ranked-format-${fmt}`}
-                      onClick={() => {
-                        AudioEngine.playClick();
-                        onSelectMode('ranked');
-                        onSelectRankedFormat?.(fmt);
-                      }}
-                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase cursor-pointer transition ${
-                        rankedFmt === fmt
-                          ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
+                  {(['1v1', '2v2'] as const).map((fmt) => {
+                    const fmtCount = fmt === '1v1' ? presence.ranked1v1 : presence.ranked2v2;
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        data-testid={`lobby-ranked-format-${fmt}`}
+                        onClick={() => {
+                          AudioEngine.playClick();
+                          onSelectMode('ranked');
+                          onSelectRankedFormat?.(fmt);
+                        }}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black uppercase cursor-pointer transition inline-flex items-center gap-1 ${
+                          rankedFmt === fmt
+                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <span>{fmt}</span>
+                        <span
+                          className={`inline-flex items-center gap-0.5 px-1 py-px rounded-full text-[9px] tabular-nums leading-none ${
+                            rankedFmt === fmt
+                              ? 'bg-slate-950/85 text-emerald-300'
+                              : 'bg-slate-900 text-emerald-300'
+                          }`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>{fmtCount}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[10px] font-black">
-                <span className="text-purple-100 truncate">
-                  {leagueProg.current.badgeIcon} {dict.leagues.names[leagueProg.current.id]}
-                </span>
-                <span className="text-amber-300 tabular-nums shrink-0">
-                  🏆 {leagueProg.trophies}
-                  {leagueProg.next ? ` / ${leagueProg.next.minTrophies}` : ''}
-                </span>
               </div>
               <div className="h-1.5 w-full rounded-full bg-slate-950/90 border border-amber-300/35 overflow-hidden">
                 <div
@@ -647,15 +715,44 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
               </div>
             </div>
 
-            {(onlineModeSelected || save.selectedMode !== 'ranked') && (
+            {onlineModeSelected ? (
+              <div className="grid grid-cols-4 gap-1 px-0.5">
+                {(['1v1', '2v2', '3v3', '4v4'] as const).map((fmt) => {
+                  const fmtCount =
+                    fmt === '1v1'
+                      ? presence.online1v1
+                      : fmt === '2v2'
+                        ? presence.online2v2
+                        : fmt === '3v3'
+                          ? presence.online3v3
+                          : presence.online4v4;
+                  return (
+                    <button
+                      key={fmt}
+                      type="button"
+                      data-testid={`lobby-online-format-${fmt}`}
+                      onClick={() => {
+                        AudioEngine.playClick();
+                        onOpenOnline();
+                      }}
+                      className="px-1.5 py-1 rounded-lg bg-slate-900/95 hover:bg-sky-950/80 border border-sky-500/45 text-[10px] font-black text-sky-100 flex items-center justify-between gap-1 cursor-pointer transition"
+                    >
+                      <span>{fmt}</span>
+                      <span className="inline-flex items-center gap-0.5 px-1 py-px rounded-full bg-slate-950 text-emerald-300 text-[9px] tabular-nums leading-none">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <span>{fmtCount}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : save.selectedMode !== 'ranked' ? (
               <p className="text-[10px] sm:text-[11px] text-slate-200 px-1 font-semibold leading-snug line-clamp-2">
-                {onlineModeSelected
-                  ? dict.online.formatPickerSubtitle
-                  : save.selectedMode === 'special' && specialChallengeDesc
-                    ? specialChallengeDesc
-                    : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
+                {save.selectedMode === 'special' && specialChallengeDesc
+                  ? specialChallengeDesc
+                  : dict.modes[save.selectedMode]?.desc ?? dict.modes.endless.desc}
               </p>
-            )}
+            ) : null}
             {(save.activeBoosters?.coinMult20 || save.activeBoosters?.startWeight15) && (
               <div className="flex flex-wrap items-center gap-1.5 px-1">
                 {save.activeBoosters.coinMult20 && (
@@ -947,81 +1044,87 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             })}
           </div>
 
-          {/* Bottom-Right: Selected Map & Mode Card + Single Main Launch CTA */}
+          {/* Bottom-Right: Large Interactive Map Card + Single Main Launch CTA */}
           <div className="pointer-events-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              data-testid="lobby-mode-map-card"
-              onMouseEnter={playHoverSound}
-              onClick={() => {
-                AudioEngine.playClick();
-                setModePickerOpen(true);
-              }}
-              className={`sm:-skew-x-3 rounded-2xl bg-slate-900/92 ${
-                onlineModeSelected
-                  ? 'border-2 border-sky-400 border-b-[5px] border-b-slate-950'
-                  : save.selectedMode === 'special'
-                    ? 'lobby-mode-card-special'
-                    : save.selectedMode === 'ranked'
-                      ? 'border-2 border-amber-400 border-b-[5px] border-b-slate-950'
-                      : `border-2 ${currentMapRarity.border} border-b-[5px] border-b-slate-950`
-              } p-2 sm:px-3.5 sm:py-2.5 shadow-xl hover:brightness-110 active:translate-y-0.5 transition cursor-pointer flex items-center gap-2.5 text-left`}
-            >
-              <div className="sm:skew-x-3 flex items-center gap-2.5 w-full">
-                <div className="w-16 h-11 sm:w-20 sm:h-12 rounded-xl overflow-hidden border border-white/30 bg-slate-800 shrink-0">
-                  {mapThumb ? (
-                    <img
-                      src={mapThumb}
-                      alt={currentMapInfo.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-slate-700" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
-                    <span>{dict.shopLabels.selectedMapLabel}</span>
-                    {onlineModeSelected ? (
-                      <span
-                        data-testid="selected-map-online-badge"
-                        className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-sky-400 to-blue-600 text-white text-[9px] font-black uppercase"
-                      >
-                        {dict.lobby.onlineModeTitle}
+            {(() => {
+              const difficultyStars =
+                currentMapDef.difficulty === 'easy'
+                  ? '⭐'
+                  : currentMapDef.difficulty === 'medium'
+                    ? '⭐⭐'
+                    : '⭐⭐⭐';
+              const difficultyText =
+                currentMapDef.difficulty === 'easy'
+                  ? dict.lobby.difficultyEasy
+                  : currentMapDef.difficulty === 'medium'
+                    ? dict.lobby.difficultyMedium
+                    : dict.lobby.difficultyHard;
+              const difficultyBadgeClass =
+                currentMapDef.difficulty === 'easy'
+                  ? 'bg-emerald-950/90 border-emerald-400/75 text-emerald-200'
+                  : currentMapDef.difficulty === 'medium'
+                    ? 'bg-amber-950/90 border-amber-400/75 text-amber-200'
+                    : 'bg-rose-950/90 border-rose-400/75 text-rose-200';
+
+              return (
+                <button
+                  type="button"
+                  data-testid="lobby-mode-map-card"
+                  onMouseEnter={playHoverSound}
+                  onClick={() => {
+                    AudioEngine.playClick();
+                    onOpenModal('maps');
+                  }}
+                  className={`group sm:-skew-x-3 min-h-[78px] sm:min-h-[88px] rounded-2xl bg-gradient-to-br from-slate-900/95 via-slate-900/92 to-slate-950/95 border-2 ${currentMapRarity.border} border-b-[6px] border-b-slate-950 ${currentMapRarity.cardGlow} px-2.5 py-2 sm:px-3.5 sm:py-2.5 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0.5 transition cursor-pointer flex items-center text-left`}
+                >
+                  <div className="sm:skew-x-3 flex items-center gap-3 w-full">
+                    <div className="relative w-24 h-16 sm:w-32 sm:h-[70px] rounded-xl overflow-hidden border-2 border-white/40 bg-slate-800 shrink-0 shadow-md">
+                      {mapThumb ? (
+                        <img
+                          src={mapThumb}
+                          alt={currentMapInfo.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-slate-700" />
+                      )}
+                      <span className="absolute bottom-1 right-1 w-5 h-5 rounded-md bg-slate-950/85 border border-white/30 flex items-center justify-center text-amber-300 shadow">
+                        <ArrowUpDown className="w-3 h-3" />
                       </span>
-                    ) : save.selectedMode === 'ranked' ? (
-                      <span
-                        data-testid="selected-map-ranked-badge"
-                        className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-purple-600 text-white text-[9px] font-black uppercase"
-                      >
-                        {dict.online.rankedTitle} · {rankedFmt}
-                      </span>
-                    ) : save.selectedMode === 'special' ? (
-                      <span
-                        data-testid="selected-map-special-badge"
-                        className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-rose-500 to-rose-700 text-white text-[9px] font-black uppercase"
-                      >
-                        ⚡ {dict.modes.special.name}
-                      </span>
-                    ) : null}
+                    </div>
+
+                    <div className="min-w-0 flex-1 flex flex-col justify-between gap-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-testid="lobby-map-rarity-badge"
+                          className={`px-2 py-0.5 rounded-md border border-white/25 text-[9px] sm:text-[10px] font-black uppercase tracking-wider shadow-sm ${currentMapRarity.badge}`}
+                        >
+                          {dict.shopLabels.rarities[currentMapDef.rarity]}
+                        </span>
+                        <span
+                          data-testid="lobby-map-difficulty-badge"
+                          className={`px-2 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-black uppercase tracking-wide ${difficultyBadgeClass}`}
+                        >
+                          {difficultyStars} {difficultyText}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-black text-sm sm:text-base text-white truncate max-w-[190px] sm:max-w-[230px] drop-shadow">
+                          {currentMapInfo.name}
+                        </span>
+                        <ArrowUpDown className="w-3.5 h-3.5 text-sky-300 opacity-75 group-hover:opacity-100 shrink-0 transition" />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-sky-200/95 truncate max-w-[210px] sm:max-w-[250px]">
+                        <MapIcon className="w-3 h-3 text-emerald-300 shrink-0" />
+                        <span className="truncate">{dict.lobby.clickToChangeMap}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="font-black text-xs sm:text-sm text-white truncate">
-                    {currentMapInfo.name}
-                  </div>
-                  <div
-                    className={`text-[10px] sm:text-[11px] font-bold truncate max-w-[215px] ${
-                      save.selectedMode === 'special' && !onlineModeSelected
-                        ? 'text-rose-300'
-                        : 'text-amber-300'
-                    }`}
-                  >
-                    {onlineModeSelected
-                      ? `${dict.lobby.onlineModeTitle} · ${currentMapInfo.mechanicName}`
-                      : `${(dict.modes[save.selectedMode] ?? dict.modes.endless).name} · ${currentMapInfo.mechanicName}`}
-                  </div>
-                </div>
-              </div>
-            </button>
+                </button>
+              );
+            })()}
 
             <button
               type="button"
@@ -1044,7 +1147,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   onStart();
                 }
               }}
-              className={`sm:-skew-x-3 py-3.5 sm:py-4 px-6 sm:px-9 rounded-2xl font-black text-base sm:text-xl tracking-wider border-2 border-b-[6px] text-white hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2.5 cursor-pointer transition ${
+              className={`sm:-skew-x-3 min-h-[78px] sm:min-h-[88px] py-3.5 sm:py-4 px-6 sm:px-9 rounded-2xl font-black text-base sm:text-xl tracking-wider border-2 border-b-[6px] text-white hover:-translate-y-0.5 active:translate-y-1 flex items-center justify-center gap-2.5 cursor-pointer transition ${
                 onlineModeSelected
                   ? 'play-cta-online'
                   : save.selectedMode === 'ranked'
@@ -1078,7 +1181,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
         </div>
       </div>
 
-      {/* Mode & Map Selection Modal (opened from bottom-right Card) */}
+      {/* Mode Selection Modal */}
       {modePickerOpen && (
         <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
           <div
@@ -1101,7 +1204,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {/* 1. Casual Mode (Endless / Special Challenge) */}
+              {/* 1. Casual Mode Cards (Classic / Special Challenge) */}
               <div
                 className={`rounded-2xl border-2 p-3.5 space-y-2.5 transition ${
                   !onlineModeSelected && save.selectedMode === 'special'
@@ -1129,10 +1232,11 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                     <span>{dict.lobby.casualModeTitle}</span>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {modes.map((m) => {
                     const active = !onlineModeSelected && save.selectedMode === m;
                     const isSpecial = m === 'special';
+                    const modeLiveCount = isSpecial ? presence.specialCount : presence.classicCount;
                     return (
                       <button
                         key={m}
@@ -1142,7 +1246,7 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                           onSelectMode(m);
                           setModePickerOpen(false);
                         }}
-                        className={`py-2 px-3 rounded-xl text-xs font-black uppercase border cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                        className={`relative pt-8 pb-2.5 px-3 rounded-xl text-xs font-black uppercase border cursor-pointer transition flex items-center justify-center gap-1.5 text-center ${
                           active
                             ? isSpecial
                               ? 'bg-gradient-to-b from-rose-500 to-rose-700 border-rose-200 text-white shadow-[0_4px_14px_rgba(244,63,94,0.45)]'
@@ -1150,6 +1254,15 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                             : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-200'
                         }`}
                       >
+                        <span
+                          data-testid={`picker-live-count-${isSpecial ? 'special' : 'classic'}`}
+                          className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/55 text-[10px] font-black text-emerald-200 tabular-nums shadow"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>
+                            {modeLiveCount} {dict.lobby.inGameCountSuffix}
+                          </span>
+                        </span>
                         {isSpecial && <Zap className="w-3.5 h-3.5 shrink-0" />}
                         <span>{dict.modes[m].name}</span>
                       </button>
@@ -1166,33 +1279,68 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                   onSelectOnlineMode?.();
                   setModePickerOpen(false);
                 }}
-                className={`w-full text-left rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 cursor-pointer transition ${
+                className={`relative w-full text-left rounded-2xl border-2 p-3.5 flex flex-col gap-2 cursor-pointer transition ${
                   onlineModeSelected
                     ? 'bg-sky-950/60 border-sky-400 shadow-lg'
                     : 'bg-slate-900/90 border-slate-700 hover:border-sky-400/70'
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 font-black text-sm text-sky-300 uppercase">
-                    <Users className="w-4 h-4 shrink-0" />
-                    <span>{dict.lobby.onlineModeTitle}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-2 font-black text-sm text-sky-300 uppercase">
+                      <Users className="w-4 h-4 shrink-0" />
+                      <span>{dict.lobby.onlineModeTitle}</span>
+                      {onlineModeSelected && <Check className="w-4 h-4 text-sky-300 shrink-0" />}
+                    </div>
+                    <p className="text-[11px] font-semibold text-slate-300 mt-0.5">
+                      {dict.online.formatPickerSubtitle}
+                    </p>
                   </div>
-                  <p className="text-[11px] font-semibold text-slate-300 mt-0.5">
-                    {dict.online.formatPickerSubtitle}
-                  </p>
+                  <span
+                    data-testid="picker-live-count-online"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/55 text-[10px] font-black text-emerald-200 tabular-nums shrink-0 shadow"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span>
+                      {presence.onlineTotal} {dict.lobby.inGameCountSuffix}
+                    </span>
+                  </span>
                 </div>
-                {onlineModeSelected && <Check className="w-5 h-5 text-sky-300 shrink-0" />}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(['1v1', '2v2', '3v3', '4v4'] as const).map((fmt) => {
+                    const fmtCount =
+                      fmt === '1v1'
+                        ? presence.online1v1
+                        : fmt === '2v2'
+                          ? presence.online2v2
+                          : fmt === '3v3'
+                            ? presence.online3v3
+                            : presence.online4v4;
+                    return (
+                      <span
+                        key={fmt}
+                        className="px-2 py-1 rounded-lg bg-slate-950/85 border border-sky-500/40 text-[10px] font-black text-sky-100 flex items-center justify-between gap-1"
+                      >
+                        <span>{dict.online.formats[fmt].title}</span>
+                        <span className="inline-flex items-center gap-0.5 text-emerald-300 tabular-nums">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>{fmtCount}</span>
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
               </button>
 
               {/* 3. Ranked 🏆 */}
               <div
-                className={`rounded-2xl border-2 p-3.5 space-y-2 transition ${
+                className={`relative rounded-2xl border-2 p-3.5 space-y-2 transition ${
                   !onlineModeSelected && save.selectedMode === 'ranked'
                     ? 'bg-gradient-to-br from-amber-500/25 via-purple-900/70 to-slate-950 border-amber-400 shadow-lg'
                     : 'bg-slate-900/90 border-slate-700 hover:border-amber-400/70'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
                     data-testid="picker-select-ranked"
@@ -1205,49 +1353,56 @@ export const TitleLobby: React.FC<TitleLobbyProps> = ({
                     <Crown className="w-4 h-4 shrink-0" />
                     <span>{dict.modes.ranked.name}</span>
                   </button>
-                  <div className="flex items-center bg-slate-950/90 border border-amber-400/50 rounded-lg p-0.5 gap-1">
-                    {(['1v1', '2v2'] as const).map((fmt) => (
+                  <span
+                    data-testid="picker-live-count-ranked"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-emerald-400/55 text-[10px] font-black text-emerald-200 tabular-nums shrink-0 shadow"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <span>
+                      {presence.rankedTotal} {dict.lobby.inGameCountSuffix}
+                    </span>
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['1v1', '2v2'] as const).map((fmt) => {
+                    const fmtCount = fmt === '1v1' ? presence.ranked1v1 : presence.ranked2v2;
+                    return (
                       <button
                         key={fmt}
                         type="button"
+                        data-testid={`picker-ranked-format-${fmt}`}
                         onClick={() => {
                           AudioEngine.playClick();
                           onSelectMode('ranked');
                           onSelectRankedFormat?.(fmt);
                           setModePickerOpen(false);
                         }}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase cursor-pointer transition ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase cursor-pointer transition flex items-center justify-between gap-2 border ${
                           rankedFmt === fmt
-                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950'
-                            : 'text-slate-300 hover:text-white'
+                            ? 'bg-gradient-to-b from-yellow-300 to-amber-500 border-yellow-100 text-slate-950 shadow'
+                            : 'bg-slate-950/90 hover:bg-slate-800 border-amber-400/50 text-slate-200'
                         }`}
                       >
-                        {fmt}
+                        <span>{dict.online.formats[fmt].title}</span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums leading-none ${
+                            rankedFmt === fmt
+                              ? 'bg-slate-950/90 text-emerald-300'
+                              : 'bg-slate-900 border border-emerald-400/40 text-emerald-300'
+                          }`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                          <span>{fmtCount}</span>
+                        </span>
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
                 <p className="text-[11px] font-semibold text-amber-100/90">
                   {dict.online.rankedRulesLine}
                 </p>
               </div>
             </div>
-
-            {/* Map Selector Shortcut */}
-            <button
-              type="button"
-              data-testid="picker-open-maps-btn"
-              onClick={() => {
-                setModePickerOpen(false);
-                onOpenModal('maps');
-              }}
-              className="w-full py-2.5 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-emerald-400/60 text-emerald-300 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition"
-            >
-              <MapIcon className="w-4 h-4 shrink-0" />
-              <span>
-                {dict.lobby.changeMapBtn}: {currentMapInfo.name}
-              </span>
-            </button>
           </div>
         </div>
       )}

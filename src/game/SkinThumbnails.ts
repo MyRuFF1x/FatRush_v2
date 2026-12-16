@@ -145,21 +145,21 @@ export function ensureThumbnailsGenerated(): void {
       disposeHierarchy(rig.root);
     }
 
-    // 3. Render all 9 arena map isometric previews (300x170)
-    renderer.setSize(300, 170, false);
-    const mapCam = new THREE.PerspectiveCamera(42, 300 / 170, 0.1, 200);
-    mapCam.position.set(11, 13.5, 19);
-    mapCam.lookAt(0, -0.5, 0);
+    // 3. Render all 9 arena map isometric previews (440x252)
+    renderer.setSize(440, 252, false);
+    const mapCam = new THREE.PerspectiveCamera(38, 440 / 252, 0.1, 200);
+    mapCam.position.set(9.8, 11.4, 16.4);
+    mapCam.lookAt(0, -0.35, 0);
 
     for (const mapId of MAP_ORDER) {
       const map = MAPS[mapId];
       const mapScene = new THREE.Scene();
       mapScene.background = new THREE.Color(map.skyColor);
-      mapScene.fog = new THREE.FogExp2(map.fogColor, 0.014);
+      mapScene.fog = new THREE.FogExp2(map.fogColor, 0.012);
       mapScene.environment = envRT.texture;
 
-      const mHemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, 0.9);
-      const mKey = new THREE.DirectionalLight(map.keyLightColor, 1.55);
+      const mHemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, 1.05);
+      const mKey = new THREE.DirectionalLight(map.keyLightColor, 1.7);
       mKey.position.set(14, 22, 12);
       mapScene.add(mHemi, mKey);
 

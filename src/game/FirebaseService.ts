@@ -31,6 +31,7 @@ import {
   onValue as rtdbOnValue,
   ref as rtdbRef,
   remove as rtdbRemove,
+  serverTimestamp as rtdbServerTimestamp,
   set as rtdbSet,
   get as rtdbGet,
   update as rtdbUpdate,
@@ -55,11 +56,15 @@ import {
   FriendProfileInfo,
   FriendRequestItem,
   GlobalLeaderboardRow,
+  LivePresenceCounts,
   LobbyInviteItem,
   PetId,
   PresenceStatus,
   PromoRedeemResult,
   PublicPlayerProfile,
+  RtdbPresenceEntry,
+  RtdbPresenceMode,
+  RtdbPresenceSubMode,
   SaveData,
   TrailId,
 } from './types';
@@ -372,6 +377,7 @@ export {
   rtdbRemove,
   rtdbOnValue,
   rtdbOnDisconnect,
+  rtdbServerTimestamp,
 };
 
 interface StoredCloudSession {
@@ -3845,6 +3851,192 @@ export function subscribeUnreadDirectMessages(
     },
   );
   return registerQuotaManagedUnsub(rawUnsub);
+}
+
+// ===== LIVE MODE PRESENCE TRACKER (FIREBASE REALTIME DATABASE — ZERO FIRESTORE READS/WRITES) =====
+
+let rtdbPresenceSessionId: string | null = null;
+let currentRtdbPresence: { mode: RtdbPresenceMode; subMode: RtdbPresenceSubMode } = {
+  mode: 'lobby',
+  subMode: null,
+};
+let rtdbConnectionUnsub: (() => void) | null = null;
+
+export function createEmptyLivePresenceCounts(): LivePresenceCounts {
+  return {
+    totalOnline: 0,
+    classicCount: 0,
+    specialCount: 0,
+    rankedTotal: 0,
+    ranked1v1: 0,
+    ranked2v2: 0,
+    onlineTotal: 0,
+    online1v1: 0,
+    online2v2: 0,
+    online3v3: 0,
+    online4v4: 0,
+  };
+}
+
+export function aggregateRtdbPresenceCounts(raw: unknown): LivePresenceCounts {
+  const counts = createEmptyLivePresenceCounts();
+  if (!raw || typeof raw !== 'object') return counts;
+
+  for (const entry of Object.values(raw as Record<string, unknown>)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { mode, subMode } = entry as Partial<RtdbPresenceEntry>;
+    if (
+      mode !== 'lobby' &&
+      mode !== 'classic' &&
+      mode !== 'special' &&
+      mode !== 'ranked' &&
+      mode !== 'online'
+    ) {
+      continue;
+    }
+
+    counts.totalOnline += 1;
+
+    if (mode === 'classic') {
+      counts.classicCount += 1;
+    } else if (mode === 'special') {
+      counts.specialCount += 1;
+    } else if (mode === 'ranked') {
+      counts.rankedTotal += 1;
+      if (subMode === '1v1') counts.ranked1v1 += 1;
+      else if (subMode === '2v2') counts.ranked2v2 += 1;
+    } else if (mode === 'online') {
+      counts.onlineTotal += 1;
+      if (subMode === '1v1') counts.online1v1 += 1;
+      else if (subMode === '2v2') counts.online2v2 += 1;
+      else if (subMode === '3v3') counts.online3v3 += 1;
+      else if (subMode === '4v4') counts.online4v4 += 1;
+    }
+  }
+
+  return counts;
+}
+
+export function getRtdbPresenceSessionId(): string {
+  if (!rtdbPresenceSessionId) {
+    const rand = Math.random().toString(36).slice(2, 10);
+    rtdbPresenceSessionId = `s_${Date.now().toString(36)}_${rand}`;
+  }
+  return rtdbPresenceSessionId;
+}
+
+function normalizeRtdbSubMode(
+  mode: RtdbPresenceMode,
+  subMode: RtdbPresenceSubMode,
+): RtdbPresenceSubMode {
+  if (mode === 'ranked') {
+    return subMode === '2v2' ? '2v2' : subMode === '1v1' ? '1v1' : null;
+  }
+  if (mode === 'online') {
+    return subMode === '1v1' || subMode === '2v2' || subMode === '3v3' || subMode === '4v4'
+      ? subMode
+      : null;
+  }
+  return null;
+}
+
+function writeCurrentRtdbPresence(): void {
+  if (!isFirebaseConfigured()) return;
+  try {
+    const rtdb = getRtdb();
+    const sessionId = getRtdbPresenceSessionId();
+    const presenceRef = rtdbRef(rtdb, `presence/${sessionId}`);
+    void rtdbOnDisconnect(presenceRef)
+      .remove()
+      .then(() =>
+        rtdbSet(presenceRef, {
+          mode: currentRtdbPresence.mode,
+          subMode: currentRtdbPresence.subMode,
+          updatedAt: rtdbServerTimestamp(),
+        }),
+      )
+      .catch(() => {
+        void rtdbSet(presenceRef, {
+          mode: currentRtdbPresence.mode,
+          subMode: currentRtdbPresence.subMode,
+          updatedAt: rtdbServerTimestamp(),
+        }).catch(() => {});
+      });
+  } catch {
+    // ignore RTDB transient errors
+  }
+}
+
+function ensureRtdbPresenceConnectionListener(): void {
+  if (rtdbConnectionUnsub || !isFirebaseConfigured()) return;
+  try {
+    const rtdb = getRtdb();
+    const connectedRef = rtdbRef(rtdb, '.info/connected');
+    rtdbConnectionUnsub = rtdbOnValue(
+      connectedRef,
+      (snap) => {
+        if (snap.val() === true) {
+          writeCurrentRtdbPresence();
+        }
+      },
+      () => {},
+    );
+  } catch {
+    // ignore RTDB connection listener setup errors
+  }
+}
+
+export function syncRtdbPresence(
+  mode: RtdbPresenceMode,
+  subMode: RtdbPresenceSubMode = null,
+): void {
+  const normalizedSubMode = normalizeRtdbSubMode(mode, subMode);
+  currentRtdbPresence = { mode, subMode: normalizedSubMode };
+  if (!isFirebaseConfigured()) return;
+  ensureRtdbPresenceConnectionListener();
+  writeCurrentRtdbPresence();
+}
+
+export function clearRtdbPresence(): void {
+  if (rtdbConnectionUnsub) {
+    try {
+      rtdbConnectionUnsub();
+    } catch {
+      // ignore
+    }
+    rtdbConnectionUnsub = null;
+  }
+  if (!isFirebaseConfigured() || !rtdbPresenceSessionId) return;
+  try {
+    const rtdb = getRtdb();
+    const presenceRef = rtdbRef(rtdb, `presence/${rtdbPresenceSessionId}`);
+    void rtdbOnDisconnect(presenceRef).cancel().catch(() => {});
+    void rtdbRemove(presenceRef).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeRtdbPresenceCounts(
+  onCounts: (counts: LivePresenceCounts) => void,
+): () => void {
+  if (!isFirebaseConfigured()) {
+    onCounts({ ...createEmptyLivePresenceCounts(), totalOnline: 1 });
+    return () => {};
+  }
+  try {
+    const rtdb = getRtdb();
+    const rootRef = rtdbRef(rtdb, 'presence');
+    return rtdbOnValue(
+      rootRef,
+      (snap) => {
+        onCounts(aggregateRtdbPresenceCounts(snap.val()));
+      },
+      () => {},
+    );
+  } catch {
+    return () => {};
+  }
 }
 
 

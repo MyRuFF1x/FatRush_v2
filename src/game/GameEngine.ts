@@ -54,6 +54,7 @@ import {
 } from './Models';
 import { ParticlePool } from './ParticlePool';
 import {
+  applyMovementWeightLoss,
   canTriggerQuip,
   checkModeOutcome,
   clampWeight,
@@ -342,6 +343,8 @@ export class GameEngine {
   private hitFlashTimer = 0;
   private hurtAnimTimer = 0;
   private fellOff = false;
+  private walkBurnAccum = 0;
+  private sprintBurnAccum = 0;
 
   // Match stats
   private weight = GAME_CONSTANTS.START_WEIGHT;
@@ -522,6 +525,14 @@ export class GameEngine {
     carryMesh: THREE.Group | null;
   }> = [];
   private demonBatFlightActive = false;
+  private demonFlightBarrierGroup: THREE.Group | null = null;
+  private demonFlightBarrierWallMat: THREE.MeshBasicMaterial | null = null;
+  private demonFlightBarrierCeilMat: THREE.MeshBasicMaterial | null = null;
+  private demonFlightBarrierSpotMesh: THREE.Mesh | null = null;
+  private demonFlightBarrierSpotMat: THREE.MeshBasicMaterial | null = null;
+  private demonFlightBarrierTex: THREE.CanvasTexture | null = null;
+  private demonFlightBarrierFlash = 0;
+  private demonFlightBarrierSparkCd = 0;
   private alienSlimeMesh: THREE.Group | null = null;
   private cyberPulseRings: Array<{ mesh: THREE.Mesh; age: number; maxAge: number; maxRadius: number }> = [];
   private godPillarFxList: Array<{ mesh: THREE.Group; age: number; maxAge: number }> = [];
@@ -1111,9 +1122,165 @@ export class GameEngine {
     }
     this.godPillarFxList = [];
 
+    this.demonFlightBarrierFlash = 0;
+    this.demonFlightBarrierSparkCd = 0;
+    if (this.demonFlightBarrierGroup) this.demonFlightBarrierGroup.visible = false;
+    if (this.demonFlightBarrierSpotMesh) this.demonFlightBarrierSpotMesh.visible = false;
+
     this.playerRig?.setSkinAbilityFx(null);
     const selfEntry = this.onlineSelfId ? this.onlinePlayers.get(this.onlineSelfId) : undefined;
     selfEntry?.rig.setSkinAbilityFx(null);
+  }
+
+  private ensureDemonFlightBarrier() {
+    if (this.demonFlightBarrierGroup) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(232, 121, 249, 0.72)';
+      ctx.lineWidth = 3;
+      for (let i = -128; i <= 256; i += 32) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 128, 128);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(i, 128);
+        ctx.lineTo(i + 128, 0);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, 126, 126);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(20, 4);
+    this.demonFlightBarrierTex = tex;
+
+    const wallMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xe879f9,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const wallMesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 15, 56, 1, true), wallMat);
+    wallMesh.position.y = 6.0;
+
+    const ceilMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ceilMesh = new THREE.Mesh(new THREE.CircleGeometry(1, 56), ceilMat);
+    ceilMesh.rotation.x = -Math.PI / 2;
+    ceilMesh.position.y = 13.45;
+
+    const group = new THREE.Group();
+    group.add(wallMesh, ceilMesh);
+    group.visible = false;
+    this.scene.add(group);
+
+    const spotMat = new THREE.MeshBasicMaterial({
+      color: 0xf43f5e,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const spotMesh = new THREE.Mesh(new THREE.RingGeometry(0.22, 1.35, 28), spotMat);
+    spotMesh.visible = false;
+    this.scene.add(spotMesh);
+
+    this.demonFlightBarrierGroup = group;
+    this.demonFlightBarrierWallMat = wallMat;
+    this.demonFlightBarrierCeilMat = ceilMat;
+    this.demonFlightBarrierSpotMesh = spotMesh;
+    this.demonFlightBarrierSpotMat = spotMat;
+  }
+
+  private updateDemonFlightBarrierVisual(dt: number) {
+    if (this.demonFlightBarrierSparkCd > 0) {
+      this.demonFlightBarrierSparkCd = Math.max(0, this.demonFlightBarrierSparkCd - dt);
+    }
+    this.demonFlightBarrierFlash = THREE.MathUtils.damp(this.demonFlightBarrierFlash, 0, 7.5, dt);
+
+    const demonBatsActive =
+      this.skinAbilityActiveTimer > 0 && this.skinAbilityActiveId === 'kiro_demon_bats';
+    const flightOn = this.demonBatFlightActive && demonBatsActive;
+
+    const maxFlightRadius = this.currentPlatformRadius + 5.5;
+    const relX = this.px - this.platformOffsetX;
+    const relZ = this.pz - this.platformOffsetZ;
+    const radialDist = Math.hypot(relX, relZ);
+
+    const wallProx = flightOn ? THREE.MathUtils.clamp((radialDist - (maxFlightRadius - 4.2)) / 4.2, 0, 1) : 0;
+    const ceilProx = flightOn ? THREE.MathUtils.clamp((this.py - 10.0) / 3.0, 0, 1) : 0;
+    const wallOpacity = Math.max(wallProx * 0.24, this.demonFlightBarrierFlash * 0.46);
+    const ceilOpacity = Math.max(
+      ceilProx * 0.22,
+      flightOn && this.py >= 12.85 ? this.demonFlightBarrierFlash * 0.36 : 0,
+    );
+
+    if (wallOpacity < 0.01 && ceilOpacity < 0.01) {
+      if (this.demonFlightBarrierGroup) this.demonFlightBarrierGroup.visible = false;
+      if (this.demonFlightBarrierSpotMesh) this.demonFlightBarrierSpotMesh.visible = false;
+      return;
+    }
+
+    this.ensureDemonFlightBarrier();
+    if (
+      !this.demonFlightBarrierGroup ||
+      !this.demonFlightBarrierWallMat ||
+      !this.demonFlightBarrierCeilMat
+    ) {
+      return;
+    }
+
+    this.demonFlightBarrierGroup.visible = true;
+    this.demonFlightBarrierGroup.position.set(this.platformOffsetX, 0, this.platformOffsetZ);
+    this.demonFlightBarrierGroup.scale.set(maxFlightRadius, 1, maxFlightRadius);
+    if (this.demonFlightBarrierTex) {
+      this.demonFlightBarrierTex.offset.y = (this.demonFlightBarrierTex.offset.y + dt * 0.45) % 1;
+      this.demonFlightBarrierTex.offset.x = (this.demonFlightBarrierTex.offset.x + dt * 0.1) % 1;
+    }
+    this.demonFlightBarrierWallMat.opacity = wallOpacity;
+    this.demonFlightBarrierCeilMat.opacity = ceilOpacity;
+
+    if (this.demonFlightBarrierSpotMesh && this.demonFlightBarrierSpotMat) {
+      if (this.demonFlightBarrierFlash > 0.04 && radialDist > 0.5 && wallProx > 0.65) {
+        const nx = relX / radialDist;
+        const nz = relZ / radialDist;
+        this.demonFlightBarrierSpotMesh.visible = true;
+        this.demonFlightBarrierSpotMesh.position.set(
+          this.platformOffsetX + nx * (maxFlightRadius - 0.06),
+          THREE.MathUtils.clamp(this.py + 1.0, 0.4, 13.0),
+          this.platformOffsetZ + nz * (maxFlightRadius - 0.06),
+        );
+        this.demonFlightBarrierSpotMesh.lookAt(
+          this.platformOffsetX,
+          this.demonFlightBarrierSpotMesh.position.y,
+          this.platformOffsetZ,
+        );
+        const pulseScale = 0.9 + (1 - this.demonFlightBarrierFlash) * 0.95;
+        this.demonFlightBarrierSpotMesh.scale.setScalar(pulseScale);
+        this.demonFlightBarrierSpotMat.opacity = this.demonFlightBarrierFlash * 0.8;
+      } else {
+        this.demonFlightBarrierSpotMesh.visible = false;
+      }
+    }
   }
 
   private isBobGodInvuln(): boolean {
@@ -1680,6 +1847,7 @@ export class GameEngine {
         this.clearActiveSkinAbilityVisuals();
       }
     }
+    this.updateDemonFlightBarrierVisual(dt);
   }
 
   private buildSkinAbilityHudState(): HudSnapshot['skinAbility'] {
@@ -1849,6 +2017,8 @@ export class GameEngine {
     this.hitFlashTimer = 0;
     this.hurtAnimTimer = 0;
     this.fellOff = false;
+    this.walkBurnAccum = 0;
+    this.sprintBurnAccum = 0;
 
     const baseStartWeight =
       this.mode === 'special' && challenge.startWeightOverride
@@ -2935,14 +3105,50 @@ export class GameEngine {
       (this.keysHeld.has(kb.dash) ||
         this.keysHeld.has('ShiftRight') ||
         this.keysHeld.has('KeyE'));
-    const sprintingEndless =
-      !isOnline && this.mode === 'endless' && dashHeld && len > 0.1 && this.dashTimer <= 0;
-    const sprintMult = sprintingEndless ? 1.28 : 1;
+    const isMovingInput = len > 0.1;
+    const sprinting = dashHeld && isMovingInput && this.dashTimer <= 0;
+    const walking = !dashHeld && isMovingInput && this.dashTimer <= 0;
+    const sprintMult = sprinting ? 1.28 : 1;
+    const movementSafeMin = this.tutorialMode ? 45 : GAME_CONSTANTS.MOVEMENT_SAFE_MIN_WEIGHT;
 
-    if (sprintingEndless) {
-      const nextW = clampWeight(this.weight - GAME_CONSTANTS.ENDLESS_SPRINT_COST_PER_SEC * dt);
-      this.weight = this.tutorialMode ? Math.max(45, nextW) : nextW;
-      activeRig?.applyWeight(this.weight);
+    if (sprinting) {
+      this.walkBurnAccum = 0;
+      this.sprintBurnAccum += dt;
+      if (this.sprintBurnAccum >= GAME_CONSTANTS.MOVEMENT_SPRINT_INTERVAL_SEC) {
+        this.sprintBurnAccum -= GAME_CONSTANTS.MOVEMENT_SPRINT_INTERVAL_SEC;
+        const sprintBurn = applyMovementWeightLoss(
+          this.weight,
+          GAME_CONSTANTS.MOVEMENT_TICK_COST_KG,
+          movementSafeMin,
+        );
+        if (sprintBurn.delta > 0) {
+          this.weight = sprintBurn.nextWeight;
+          activeRig?.applyWeight(this.weight);
+          this.particles.emitBurst(this.px, this.py + 1.0, this.pz, 5, 0xbae6fd, 3.2, 0.65);
+          this.emitHud();
+          if (isOnline) this.onlineLastSyncDirty = true;
+        }
+      }
+    } else if (walking) {
+      this.sprintBurnAccum = 0;
+      this.walkBurnAccum += dt;
+      if (this.walkBurnAccum >= GAME_CONSTANTS.MOVEMENT_WALK_INTERVAL_SEC) {
+        this.walkBurnAccum -= GAME_CONSTANTS.MOVEMENT_WALK_INTERVAL_SEC;
+        const walkBurn = applyMovementWeightLoss(
+          this.weight,
+          GAME_CONSTANTS.MOVEMENT_TICK_COST_KG,
+          movementSafeMin,
+        );
+        if (walkBurn.delta > 0) {
+          this.weight = walkBurn.nextWeight;
+          activeRig?.applyWeight(this.weight);
+          this.emitHud();
+          if (isOnline) this.onlineLastSyncDirty = true;
+        }
+      }
+    } else if (!isMovingInput) {
+      this.walkBurnAccum = 0;
+      this.sprintBurnAccum = 0;
     }
 
     // Track continuous movement for sc_7
@@ -2971,6 +3177,25 @@ export class GameEngine {
       }
       AudioEngine.playDash();
       this.particles.emitBurst(this.px, this.py + 0.7, this.pz, 10, 0x38bdf8, 6, 0.9);
+      const dashBurn = applyMovementWeightLoss(
+        this.weight,
+        GAME_CONSTANTS.MOVEMENT_DASH_COST_KG,
+        movementSafeMin,
+      );
+      if (dashBurn.delta > 0) {
+        this.weight = dashBurn.nextWeight;
+        activeRig?.applyWeight(this.weight);
+        const lostDisplay = Math.max(1, Math.round(dashBurn.delta));
+        this.spawnPopup(
+          `-${lostDisplay} ${TRANSLATIONS[this.lang].hud.kg}`,
+          '#f87171',
+          this.px,
+          2.2,
+          this.pz,
+        );
+        this.particles.emitBurst(this.px, this.py + 0.85, this.pz, 10, 0xe2e8f0, 4.5, 0.85);
+        this.emitHud();
+      }
       this.showCharacterQuip('dash');
       if (activeRig) {
         activeRig.bodyPivot.scale.set(0.85, 0.9, 1.25);
@@ -3023,7 +3248,7 @@ export class GameEngine {
         if (this.tutorialMode) this.tutorialJumped = true;
         if (!isOnline && this.mode === 'endless') {
           const nextW = clampWeight(this.weight - GAME_CONSTANTS.ENDLESS_JUMP_COST);
-          this.weight = this.tutorialMode ? Math.max(45, nextW) : nextW;
+          this.weight = Math.max(movementSafeMin, nextW);
           activeRig?.applyWeight(this.weight);
         }
         AudioEngine.playJump(this.weight);
@@ -3059,6 +3284,54 @@ export class GameEngine {
     this.px += this.vx * dt;
     this.py += this.vy * dt;
     this.pz += this.vz * dt;
+    if (this.demonBatFlightActive && demonBatsActive) {
+      // Soft outer flight force-field barrier (+5.5 beyond platform edge, y <= 13 ceiling);
+      // platform rim itself remains open so unwinged falls or knockbacks still drop off honestly.
+      const maxFlightRadius = this.currentPlatformRadius + 5.5;
+      const relX = this.px - this.platformOffsetX;
+      const relZ = this.pz - this.platformOffsetZ;
+      const radialDist = Math.hypot(relX, relZ);
+      const softZoneStart = maxFlightRadius - 0.9;
+      let touchedBarrier = false;
+
+      if (radialDist > 1e-4) {
+        const nx = relX / radialDist;
+        const nz = relZ / radialDist;
+        const vRad = this.vx * nx + this.vz * nz;
+        if (radialDist > softZoneStart && vRad > 0) {
+          const softT = Math.min(1, (radialDist - softZoneStart) / 0.9);
+          const dampAmt = Math.min(1, softT * 10 * dt);
+          this.vx -= nx * vRad * dampAmt;
+          this.vz -= nz * vRad * dampAmt;
+        }
+        if (radialDist >= maxFlightRadius) {
+          this.px = this.platformOffsetX + nx * maxFlightRadius;
+          this.pz = this.platformOffsetZ + nz * maxFlightRadius;
+          const postVRad = this.vx * nx + this.vz * nz;
+          if (postVRad > 0) {
+            this.vx -= nx * postVRad;
+            this.vz -= nz * postVRad;
+          }
+          this.vx -= nx * 1.4;
+          this.vz -= nz * 1.4;
+          touchedBarrier = true;
+        }
+      }
+
+      if (this.py > 13) {
+        this.py = 13;
+        if (this.vy > 0) this.vy = 0;
+        touchedBarrier = true;
+      }
+
+      if (touchedBarrier) {
+        this.demonFlightBarrierFlash = 1;
+        if (this.demonFlightBarrierSparkCd <= 0) {
+          this.demonFlightBarrierSparkCd = 0.22;
+          this.particles.emitBurst(this.px, this.py + 1.0, this.pz, 10, 0xd946ef, 5.5, 0.75);
+        }
+      }
+    }
     if (this.tutorialMode && len > 0.05) {
       this.tutorialDistanceMoved += Math.hypot(this.vx, this.vz) * dt;
     }
@@ -3107,7 +3380,7 @@ export class GameEngine {
       else if (horizSpeed > 0.8) animState = 'run';
 
       activeRig.setExpression(
-        this.dashTimer > 0 || sprintingEndless
+        this.dashTimer > 0 || sprinting
           ? 'sprint'
           : animState === 'hurt'
             ? 'hurt'
@@ -5020,6 +5293,8 @@ export class GameEngine {
     this.hitFlashTimer = 0;
     this.hurtAnimTimer = 0;
     this.fellOff = false;
+    this.walkBurnAccum = 0;
+    this.sprintBurnAccum = 0;
 
     this.weight = selfData?.weight ?? GAME_CONSTANTS.START_WEIGHT;
     this.maxWeight = Math.max(this.weight, selfData?.maxWeight ?? this.weight);
@@ -6637,6 +6912,8 @@ export class GameEngine {
           this.onlineSelfAlive = true;
           this.onlineDeathElapsed = null;
           this.fellOff = false;
+          this.walkBurnAccum = 0;
+          this.sprintBurnAccum = 0;
           this.px = ownDeckX;
           this.py = 0;
           this.pz = 0;
@@ -7679,6 +7956,20 @@ export class GameEngine {
       this.scene.remove(this.podiumGroup);
       disposeObjectTree(this.podiumGroup);
       this.podiumGroup = null;
+    }
+    if (this.demonFlightBarrierGroup) {
+      this.scene.remove(this.demonFlightBarrierGroup);
+      disposeObjectTree(this.demonFlightBarrierGroup);
+      this.demonFlightBarrierGroup = null;
+    }
+    if (this.demonFlightBarrierSpotMesh) {
+      this.scene.remove(this.demonFlightBarrierSpotMesh);
+      disposeObjectTree(this.demonFlightBarrierSpotMesh);
+      this.demonFlightBarrierSpotMesh = null;
+    }
+    if (this.demonFlightBarrierTex) {
+      this.demonFlightBarrierTex.dispose();
+      this.demonFlightBarrierTex = null;
     }
     this.scene.environment?.dispose();
     this.scene.environment = null;

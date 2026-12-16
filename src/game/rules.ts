@@ -63,6 +63,22 @@ export function clampWeight(weight: number): number {
 }
 
 /**
+ * Applies discrete calorie/weight burn during walk/dash/sprint while keeping
+ * weight strictly above lethal MIN_WEIGHT (40 kg -> floor 41 kg).
+ */
+export function applyMovementWeightLoss(
+  currentWeight: number,
+  lossKg: number,
+  safeMinWeight = GAME_CONSTANTS.MOVEMENT_SAFE_MIN_WEIGHT,
+): { nextWeight: number; delta: number } {
+  if (lossKg <= 0 || currentWeight <= safeMinWeight) {
+    return { nextWeight: currentWeight, delta: 0 };
+  }
+  const nextWeight = Math.max(safeMinWeight, currentWeight - lossKg);
+  return { nextWeight, delta: currentWeight - nextWeight };
+}
+
+/**
  * Enforces strict cooldown between any character quips during a match.
  */
 export function canTriggerQuip(
